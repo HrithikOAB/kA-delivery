@@ -1,6 +1,10 @@
 /**
- * Rider authentication state. Persists JWT in safe storage and keeps the API
- * client token in sync.
+ * Rider authentication state.
+ *
+ * Sessions are persistent: tokens live in the secure session store
+ * (src/lib/session.ts) and the API client renews the access token on 401.
+ * The partner is signed out only when they tap Log out or the server rejects
+ * the session (suspension) — never because of a network error or a slow start.
  */
 import {
   createContext,
@@ -12,13 +16,15 @@ import {
   type ReactNode,
 } from 'react';
 
-import { api, setAuthToken } from '@/api/client';
+import { api, ApiError, setAuthToken } from '@/api/client';
 import type { ApprovalStatus, Role, Token } from '@/api/types';
 import { safeGetItem, safeRemoveItem, safeSetItem } from '@/lib/safe-storage';
+import { clearSession, getAccessToken, getRefreshToken, onSessionExpired, saveSession } from '@/lib/session';
 
-const TOKEN_KEY = 'digimess.token';
 const ROLE_KEY = 'digimess.role';
 const ROLES_KEY = 'digimess.roles';
+/** Last known approval status, so an offline start doesn't bounce to Documents. */
+const APPROVAL_KEY = 'digimess.approval';
 
 interface AuthState {
   token: string | null;
@@ -32,9 +38,7 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   isApproved: boolean;
   refreshSession: () => Promise<void>;
-  loginRider: (email: string, password: string) => Promise<void>;
   loginRiderOtp: (phone: string, code: string) => Promise<void>;
-  requestRiderOtp: (phone: string) => Promise<string | null>;
   registerRider: (body: {
     email: string;
     password: string;
@@ -50,6 +54,8 @@ interface AuthContextValue extends AuthState {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+type RegisterRiderBody = Parameters<typeof api.registerRider>[0];
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     token: null,
@@ -60,30 +66,62 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     approvalLoading: false,
   });
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [token, role, rolesRaw] = await Promise.all([
-          safeGetItem(TOKEN_KEY),
-          safeGetItem(ROLE_KEY),
-          safeGetItem(ROLES_KEY),
-        ]);
-        if (token) setAuthToken(token);
-        const parsedRole = role === 'rider' ? 'rider' : null;
-        setState({
-          token: token ?? null,
-          role: parsedRole,
-          roles: rolesRaw ? (JSON.parse(rolesRaw) as Role[]).filter((r) => r === 'rider') : [],
-          loading: false,
-          approvalStatus: null,
-          approvalLoading: !!token,
-        });
-      } catch {
-        setState({ token: null, role: null, roles: [], loading: false, approvalStatus: null, approvalLoading: false });
-      }
-    })();
+  const signedOut = useCallback(async () => {
+    setAuthToken(null);
+    await Promise.all([
+      clearSession(),
+      safeRemoveItem(ROLE_KEY),
+      safeRemoveItem(ROLES_KEY),
+      safeRemoveItem(APPROVAL_KEY),
+    ]);
+    setState({ token: null, role: null, roles: [], loading: false, approvalStatus: null, approvalLoading: false });
   }, []);
 
+  // The server ended the session (logout elsewhere / suspension).
+  useEffect(() => onSessionExpired(() => { void signedOut(); }), [signedOut]);
+
+  // Restore the saved session on launch.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [token, refresh, role, rolesRaw, approval] = await Promise.all([
+          getAccessToken(),
+          getRefreshToken(),
+          safeGetItem(ROLE_KEY),
+          safeGetItem(ROLES_KEY),
+          safeGetItem(APPROVAL_KEY),
+        ]);
+        if (cancelled) return;
+        if (token) setAuthToken(token);
+        setState({
+          token: token ?? null,
+          // Older installs saved the role separately; a token means a rider session.
+          role: token ? (role === 'rider' || !role ? 'rider' : null) : null,
+          roles: rolesRaw ? (JSON.parse(rolesRaw) as Role[]).filter((r) => r === 'rider') : token ? ['rider'] : [],
+          loading: false,
+          approvalStatus: (approval as ApprovalStatus | null) ?? null,
+          approvalLoading: !!token,
+        });
+        // Sign-in from an app version without refresh tokens: upgrade it so
+        // the partner is never logged out when the access token expires.
+        if (token && !refresh) {
+          try {
+            const t = await api.startSession();
+            await saveSession(t.access_token, t.refresh_token);
+            setAuthToken(t.access_token);
+          } catch {
+            // Offline: try again next launch.
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setState({ token: null, role: null, roles: [], loading: false, approvalStatus: null, approvalLoading: false });
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const refreshSession = useCallback(async (tokenOverride?: string | null) => {
     const activeToken = tokenOverride ?? state.token;
@@ -93,45 +131,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setState((s) => ({ ...s, approvalLoading: true }));
     try {
-      const me = await Promise.race([
-        api.me(),
-        new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error('Session check timed out')), 6000);
-        }),
-      ]);
-      setState((s) => ({
-        ...s,
-        approvalStatus: me.rider_profile?.approval_status ?? null,
-        approvalLoading: false,
-      }));
-    } catch {
-      setAuthToken(null);
-      await Promise.all([
-        safeRemoveItem(TOKEN_KEY),
-        safeRemoveItem(ROLE_KEY),
-        safeRemoveItem(ROLES_KEY),
-      ]);
-      setState({
-        token: null,
-        role: null,
-        roles: [],
-        loading: false,
-        approvalStatus: null,
-        approvalLoading: false,
-      });
+      const me = await api.me();
+      const approval = me.rider_profile?.approval_status ?? null;
+      if (approval) await safeSetItem(APPROVAL_KEY, approval);
+      setState((s) => ({ ...s, approvalStatus: approval, approvalLoading: false }));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        // The client already tried to renew; the server ended this session.
+        await signedOut();
+        return;
+      }
+      // Network problem / server hiccup: stay signed in with the cached status.
+      setState((s) => ({ ...s, approvalLoading: false }));
     }
-  }, [state.token]);
+  }, [state.token, signedOut]);
 
+  // Approval check once a rider session is restored or created.
+  const needsApproval = !!state.token && state.role === 'rider' && state.approvalLoading;
   useEffect(() => {
-    if (state.token && state.role === 'rider' && state.approvalStatus === null && state.approvalLoading) {
-      void refreshSession(state.token);
-    }
-  }, [state.token, state.role, state.approvalStatus, state.approvalLoading, refreshSession]);
+    if (!needsApproval || !state.token) return;
+    let cancelled = false;
+    const token = state.token;
+    void (async () => {
+      await Promise.resolve();
+      if (!cancelled) await refreshSession(token);
+    })();
+    return () => { cancelled = true; };
+  }, [needsApproval, state.token, refreshSession]);
 
   const persist = useCallback(async (t: Token) => {
     setAuthToken(t.access_token);
     await Promise.all([
-      safeSetItem(TOKEN_KEY, t.access_token),
+      saveSession(t.access_token, t.refresh_token),
       safeSetItem(ROLE_KEY, t.role),
       safeSetItem(ROLES_KEY, JSON.stringify(t.roles)),
     ]);
@@ -143,69 +174,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       approvalStatus: null,
       approvalLoading: true,
     });
-    try {
-      const me = await api.me();
-      setState({
-        token: t.access_token,
-        role: t.role,
-        roles: t.roles,
-        loading: false,
-        approvalStatus: me.rider_profile?.approval_status ?? null,
-        approvalLoading: false,
-      });
-    } catch {
-      setAuthToken(null);
-      await Promise.all([
-        safeRemoveItem(TOKEN_KEY),
-        safeRemoveItem(ROLE_KEY),
-        safeRemoveItem(ROLES_KEY),
-      ]);
-      setState({ token: null, role: null, roles: [], loading: false, approvalStatus: null, approvalLoading: false });
-    }
-  }, []);
-
-  const loginRider = useCallback(
-    async (email: string, password: string) => persist(await api.loginRider(email, password)),
-    [persist]
-  );
-
-  const requestRiderOtp = useCallback(async (phone: string) => {
-    const resp = await api.requestRiderOtp(phone);
-    return resp.dev_code ?? null;
   }, []);
 
   const loginRiderOtp = useCallback(
-    async (phone: string, code: string) => persist(await api.verifyRiderOtp(phone, code)),
+    async (phone: string, code: string) => {
+      const token = await api.verifyRiderOtp(phone, code);
+      await persist(token);
+    },
     [persist]
   );
 
   const registerRider = useCallback(
-    async (body: Parameters<typeof api.registerRider>[0]) => persist(await api.registerRider(body)),
+    async (body: RegisterRiderBody) => {
+      const token = await api.registerRider(body);
+      await persist(token);
+    },
     [persist]
   );
 
   const logout = useCallback(async () => {
-    setAuthToken(null);
-    await Promise.all([
-      safeRemoveItem(TOKEN_KEY),
-      safeRemoveItem(ROLE_KEY),
-      safeRemoveItem(ROLES_KEY),
-    ]);
-    setState({ token: null, role: null, roles: [], loading: false, approvalStatus: null, approvalLoading: false });
-  }, []);
+    const refresh = await getRefreshToken();
+    if (refresh) {
+      // End the session on the server too (best effort; offline is fine).
+      await api.logout(refresh).catch(() => undefined);
+    }
+    await signedOut();
+  }, [signedOut]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       ...state,
       isApproved: state.approvalStatus === 'approved',
       refreshSession,
-      loginRider,
       loginRiderOtp,
-      requestRiderOtp,
       registerRider,
       logout,
     }),
-    [state, refreshSession, loginRider, loginRiderOtp, requestRiderOtp, registerRider, logout]
+    [state, refreshSession, loginRiderOtp, registerRider, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

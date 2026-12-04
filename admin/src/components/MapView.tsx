@@ -12,9 +12,8 @@ export interface MapMarker {
 }
 
 /**
- * Google-only map surface. There is intentionally no OpenStreetMap/Leaflet
- * fallback — when Google can't load, GoogleMapView renders an explicit error
- * state so the map provider is unambiguous everywhere in the admin.
+ * Google-only map surface. When the key is missing or Google can't load,
+ * a clear error explains what to fix (no other map provider is used).
  */
 export function MapView({
   markers,
@@ -40,7 +39,7 @@ export function MapView({
       <div className="dm-map dm-map-fallback" style={{ height }}>
         <p>Google Maps is not configured.</p>
         <p className="dm-map-error-detail">
-          Set <code>VITE_GOOGLE_MAPS_KEY</code> and enable the Maps JavaScript API for this site.
+          Set <code>VITE_GOOGLE_MAPS_KEY</code> when building the admin panel and enable the Maps JavaScript API for this site.
         </p>
       </div>
     );

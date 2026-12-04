@@ -76,7 +76,7 @@ export default function ActiveDelivery() {
       return { lat: active.rider_lat, lng: active.rider_lng };
     }
     return liveRiderPosition;
-  }, [active?.rider_lat, active?.rider_lng, liveRiderPosition]);
+  }, [active, liveRiderPosition]);
 
   const routeOrigin = useMemo(() => {
     if (riderPoint) return riderPoint;
@@ -165,7 +165,7 @@ export default function ActiveDelivery() {
           markers={markers}
           route={route}
           etaLabel={etaLabel}
-          routeLabel={active?.route_label || 'FAST ROUTE'}
+          routeLabel={active?.route_label || ''}
         />
         <View style={styles.mapHeader}>
           <FlowScreenHeader title="Active Delivery" showLogo />

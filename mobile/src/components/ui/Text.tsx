@@ -1,4 +1,4 @@
-import { Text as RNText, TextProps, StyleSheet } from 'react-native';
+import { Text as RNText, TextProps } from 'react-native';
 import { typography } from '@/theme';
 
 type Variant = keyof typeof typography;

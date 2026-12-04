@@ -15,7 +15,6 @@ from app.models.enums import (
     BatchStatus,
     DeliveryStatus,
     OfferStatus,
-    OrderStatus,
 )
 from app.models.mess import Mess
 from app.models.order import Order
@@ -24,7 +23,6 @@ from app.schemas.delivery import (
     ActiveDeliveryMetaOut,
     BatchOut,
     DeliveryStop,
-    EarningsDetailOut,
     EarningsResponse,
     OfferDetailOut,
     OfferOut,
@@ -41,11 +39,9 @@ from app.schemas.partner import (
     SupportHelpOut,
     SupportTicketOut,
     VerificationStatusOut,
-    WalletOut,
-    WalletTransactionsOut,
-    WalletWithdrawOut,
-    WalletWithdrawRequest,
 )
+from app.schemas.salary import RiderSalaryOut, SalaryInvoiceOut
+from app.schemas.shift import RiderSlotsOut
 from app.schemas.tracking import LocationAccepted, LocationIn
 from app.services import (
     active_delivery_service,
@@ -59,8 +55,9 @@ from app.services import (
     location_service,
     offer_detail_service,
     pricing_service,
+    salary_service,
+    shift_service,
     verification_service,
-    wallet_service,
     support_service,
 )
 from app.services.ws_manager import manager
@@ -193,6 +190,11 @@ def _active_batch(db: Session, rider_id: int) -> DeliveryBatch | None:
 
 @router.post("/online", status_code=204)
 def go_online(user: User = Depends(require_approved_rider), db: Session = Depends(get_db)):
+    # Shift slots: a rider can only be online inside a selected slot.
+    shift_service.ensure_can_go_online(db, user.id)
+    window = shift_service.rider_current_window(db, user.id)
+    if window is not None and user.rider_profile is not None:
+        user.rider_profile.shift_auto_online_key = window.key
     auth_service.set_rider_online(db, user, True)
     dispatch_service.repair_assigned_batches(db)
     dispatch_service.retry_pending_dispatches(db)
@@ -206,6 +208,14 @@ def go_offline(user: User = Depends(require_rider), db: Session = Depends(get_db
             status_code=409, detail="Finish your active delivery before going offline"
         )
     auth_service.set_rider_online(db, user, False)
+
+
+@router.get("/slots", response_model=RiderSlotsOut)
+def my_slots(
+    user: User = Depends(require_approved_rider), db: Session = Depends(get_db)
+) -> RiderSlotsOut:
+    """Working slots the rider can pick, with their selection and timing."""
+    return RiderSlotsOut(**shift_service.rider_slots_view(db, user.id))
 
 
 @router.get("/offers", response_model=list[OfferOut])
@@ -403,51 +413,20 @@ def earnings(
     return earnings_service.summary_for_rider(db, user.id)
 
 
-@router.get("/earnings/detail", response_model=EarningsDetailOut)
-def earnings_detail(
-    view: str = "weekly",
-    user: User = Depends(require_approved_rider),
-    db: Session = Depends(get_db),
-) -> EarningsDetailOut:
-    if view not in ("weekly", "daily"):
-        raise HTTPException(status_code=400, detail="view must be weekly or daily")
-    return EarningsDetailOut.model_validate(
-        earnings_service.detail_for_rider(db, user.id, view=view)
-    )
+@router.get("/salary", response_model=RiderSalaryOut)
+def my_salary(
+    user: User = Depends(require_approved_rider), db: Session = Depends(get_db)
+) -> RiderSalaryOut:
+    """Monthly salary and approved/paid salary invoices."""
+    return RiderSalaryOut(**salary_service.rider_summary(db, user))
 
 
-@router.get("/wallet", response_model=WalletOut)
-def wallet_details(
-    user: User = Depends(require_approved_rider),
-    db: Session = Depends(get_db),
-) -> WalletOut:
-    wallet_service.sync_from_deliveries(db, user.id)
-    db.commit()
-    return WalletOut.model_validate(wallet_service.build_wallet(db, user.id))
+@router.get("/salary/invoices/{invoice_id}", response_model=SalaryInvoiceOut)
+def my_salary_invoice(
+    invoice_id: int, user: User = Depends(require_approved_rider), db: Session = Depends(get_db)
+) -> SalaryInvoiceOut:
+    return SalaryInvoiceOut(**salary_service.rider_invoice(db, user, invoice_id))
 
-
-@router.get("/wallet/transactions", response_model=WalletTransactionsOut)
-def wallet_transactions(
-    filter: str = "all",
-    user: User = Depends(require_approved_rider),
-    db: Session = Depends(get_db),
-) -> WalletTransactionsOut:
-    if filter not in ("all", "withdrawals", "earnings", "incentives"):
-        raise HTTPException(status_code=400, detail="Invalid filter")
-    return WalletTransactionsOut.model_validate(
-        wallet_service.list_transactions(db, user.id, filter=filter)
-    )
-
-
-@router.post("/wallet/withdraw", response_model=WalletWithdrawOut)
-def wallet_withdraw(
-    data: WalletWithdrawRequest,
-    user: User = Depends(require_approved_rider),
-    db: Session = Depends(get_db),
-) -> WalletWithdrawOut:
-    result = wallet_service.withdraw(db, user.id, data.amount_cents, data.account_id)
-    db.commit()
-    return WalletWithdrawOut(**result)
 
 @router.get("/history", response_model=DeliveryHistoryOut)
 def delivery_history(

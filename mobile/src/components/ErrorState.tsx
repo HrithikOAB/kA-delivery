@@ -1,7 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { Button } from '@/components/ui/Button';
-import { Text } from '@/components/ui/Text';
 import { spacing } from '@/theme';
 
 export function ErrorState({

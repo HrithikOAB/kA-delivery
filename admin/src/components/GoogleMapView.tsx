@@ -1,5 +1,5 @@
 import { GoogleMap, Marker, Polyline } from '@react-google-maps/api';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { config } from '@/config';
 import { useGoogleMaps } from '@/hooks/useGoogleMaps';
 import type { MapMarker } from './MapView';
@@ -9,6 +9,14 @@ const COLORS: Record<string, string> = {
   dropoff: '#19C6A5',
   rider: '#5B3DF5',
   pin: '#EF4444',
+};
+
+const MAP_OPTIONS: google.maps.MapOptions = {
+  disableDefaultUI: false,
+  zoomControl: true,
+  streetViewControl: false,
+  mapTypeControl: false,
+  fullscreenControl: true,
 };
 
 export function GoogleMapView({
@@ -35,10 +43,10 @@ export function GoogleMapView({
   const mapRef = useRef<google.maps.Map | null>(null);
   const { isLoaded, loadError } = useGoogleMaps();
 
-  const mapCenter = useMemo(
-    () => ({ lat: center?.[0] ?? config.mapCenter[0], lng: center?.[1] ?? config.mapCenter[1] }),
-    [center],
-  );
+  // Initial centre only. Passing a fresh `center` on every render makes the
+  // map snap back each time the page polls, so it is read once.
+  const [initialCenter] = useState(() => ({ lat: center?.[0] ?? config.mapCenter[0], lng: center?.[1] ?? config.mapCenter[1] }));
+  const [initialZoom] = useState(() => zoom ?? config.mapZoom);
 
   const polylinePath = useMemo(
     () => (route ?? []).map(([lat, lng]) => ({ lat, lng })),
@@ -62,11 +70,15 @@ export function GoogleMapView({
     }
   };
 
+  // Re-fit only when the caller says the view changed (fitKey), not on every
+  // poll that hands us new arrays with the same points.
+  const fitRef = useRef(fitMap);
+  fitRef.current = fitMap;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    fitMap(map);
-  }, [fitKey, fitPoints, center]);
+    fitRef.current(map);
+  }, [fitKey]);
 
   useEffect(() => {
     if (loadError) onFailed?.();
@@ -75,7 +87,7 @@ export function GoogleMapView({
   if (loadError) {
     return (
       <div className="dm-map dm-map-fallback" style={{ height }}>
-        <p>Google Maps failed to load.</p><p className="dm-map-error-detail">{loadError.message}</p><p className="dm-map-error-detail">Enable Maps JavaScript API on GCP project Khana-any-where-user and allow this site in the API key HTTP referrers.</p>
+        <p>Google Maps failed to load.</p><p className="dm-map-error-detail">{loadError.message}</p><p className="dm-map-error-detail">Enable the Maps JavaScript API for this key and allow this site in the key's HTTP referrers.</p>
       </div>
     );
   }
@@ -101,8 +113,8 @@ export function GoogleMapView({
     <GoogleMap
       mapContainerClassName="dm-map"
       mapContainerStyle={{ height, width: '100%' }}
-      center={mapCenter}
-      zoom={zoom ?? config.mapZoom}
+      center={initialCenter}
+      zoom={initialZoom}
       onLoad={(map) => {
         mapRef.current = map;
         fitMap(map);
@@ -111,13 +123,7 @@ export function GoogleMapView({
         if (!onPick || !e.latLng) return;
         onPick(e.latLng.lat(), e.latLng.lng());
       }}
-      options={{
-        disableDefaultUI: false,
-        zoomControl: true,
-        streetViewControl: false,
-        mapTypeControl: false,
-        fullscreenControl: true,
-      }}
+      options={MAP_OPTIONS}
     >
       {polylinePath.length > 1 && (
         <Polyline

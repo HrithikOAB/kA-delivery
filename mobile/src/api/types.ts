@@ -7,6 +7,9 @@ export interface Token {
   token_type: string;
   role: Role;
   roles: Role[];
+  /** Long-lived; renews the access token until logout/suspension. */
+  refresh_token?: string | null;
+  expires_in?: number | null;
 }
 
 export type ApprovalStatus =
@@ -175,9 +178,6 @@ export interface DeliveryStop {
   helper_text?: string;
 }
 
-
-
-
 export interface PickupChecklistItem {
   key: string;
   name: string;
@@ -187,12 +187,11 @@ export interface PickupChecklistItem {
 }
 
 export interface PickupTracking {
-  eta_minutes: number;
-  distance_km: number;
-  route_label: string;
-  track_status: string;
+  /** Null until the partner's GPS location is known. */
+  eta_minutes: number | null;
+  distance_km: number | null;
+  track_status: 'locating' | 'en_route' | 'arrived' | string;
   track_status_label: string;
-  progress_pct: number;
 }
 
 export interface PickupMerchant {
@@ -221,7 +220,6 @@ export interface PickupDetail {
   checklist: PickupChecklistItem[];
   all_verified: boolean;
   arrived_at_pickup: boolean;
-  gps_validation_note: string;
   rider_lat: number | null;
   rider_lng: number | null;
   drop_lat: number | null;
@@ -286,7 +284,7 @@ export interface DeliveryCompletion {
     today_deliveries?: number;
     today_earned_cents?: number;
   wallet_credited: boolean;
-  active_minutes: number;
+  active_minutes: number | null;
   estimated_minutes: number;
   minutes_faster: number;
   rider_rating?: number | null;
@@ -294,7 +292,7 @@ export interface DeliveryCompletion {
   distance_km: number;
   payout: PayoutBreakdown;
   pending_stops: number;
-  route_timeline?: Array<{ kind: string; title: string; subtitle: string }>;
+  route_timeline?: { kind: string; title: string; subtitle: string }[];
 }
 
 export interface Batch {
@@ -327,110 +325,6 @@ export interface EarningsResponse {
   }[];
 }
 
-
-export interface EarningsBucket {
-  key: string;
-  label: string;
-  short: string;
-  amount_cents: number;
-  trips: number;
-  is_today: boolean;
-}
-
-export interface EarningsDetailResponse {
-  view: 'weekly' | 'daily';
-  summary: EarningsResponse['summary'];
-  weekly: {
-    range_label: string;
-    total_cents: number;
-    pct_change: number;
-    trips: number;
-    online_minutes: number;
-    online_label: string;
-    avg_per_delivery_cents: number;
-    buckets: EarningsBucket[];
-    peak: EarningsBucket | null;
-  };
-  daily: {
-    total_cents: number;
-    trips: number;
-    online_minutes: number;
-    online_label: string;
-    buckets: EarningsBucket[];
-  };
-  payout: {
-    cycle_label: string;
-    cycle_subtitle: string;
-    next_date_label: string;
-    amount_cents: number;
-    bank_name: string;
-    bank_account_masked: string;
-    bank_verified: boolean;
-    cashout_fee_cents: number;
-  };
-  incentives: {
-    id: number;
-    incentive_type: string;
-    title: string;
-    subtitle: string;
-    target_value: number;
-    current_value: number;
-    bonus_cents: number;
-    status: string;
-    progress_pct: number;
-    trips_remaining: number;
-    ends_at: string | null;
-  }[];
-  recent_daily: {
-    key: string;
-    title: string;
-    badge: string;
-    subtitle: string;
-    amount_cents: number;
-    trips: number;
-    online_label: string;
-    tip_cents: number;
-    tag: string | null;
-    icon: string;
-  }[];
-  active_incentive_count: number;
-}
-
-export interface CashoutResult {
-  ok: boolean;
-  amount_cents: number;
-  fee_cents: number;
-  message: string;
-}
-
-export interface Hotspot {
-  mess_id: number;
-  mess_name: string;
-  lat: number;
-  lng: number;
-  demand_level: string;
-  multiplier: number;
-  open_batches: number;
-}
-
-export interface IncentiveQuest {
-  title: string;
-  target_deliveries: number;
-  completed_deliveries: number;
-  bonus_cents: number;
-  ends_at: string;
-}
-
-export interface DashboardQuest {
-  title: string;
-  bonus_cents: number;
-  progress_pct: number;
-  completed_deliveries: number;
-  target_deliveries: number;
-  remaining: number;
-  ends_label: string;
-}
-
 export interface LastCompleted {
   mess_name: string;
   ticket_ref: string;
@@ -440,97 +334,10 @@ export interface LastCompleted {
   completed_ago_label: string;
 }
 
-export interface SurgeHotspot {
-  title: string;
-  subtitle: string;
-  multiplier: number;
-  distance_km: number;
-  lat: number;
-  lng: number;
-  map_label: string;
-}
-
 export interface RiderDashboard {
-  hotspots: Hotspot[];
-  incentive_quest: IncentiveQuest;
-  quest?: DashboardQuest | null;
   today_deliveries: number;
   today_earnings_cents: number;
-  earnings_pct_vs_yesterday?: number;
-  online_hours_label?: string;
-  tips_cents?: number;
   last_completed?: LastCompleted | null;
-  surge_hotspot?: SurgeHotspot | null;
-}
-
-
-
-export type WalletTxnFilter = 'all' | 'withdrawals' | 'earnings' | 'incentives';
-
-export interface WalletPayoutAccount {
-  id: string;
-  type: string;
-  label: string;
-  account_masked: string;
-  holder_name: string;
-  verified: boolean;
-  is_primary: boolean;
-  eta_label: string;
-  icon: string;
-}
-
-export interface WalletDetails {
-  total_balance_cents: number;
-  locked_balance_cents: number;
-  available_balance_cents: number;
-  instant_payout_active: boolean;
-  updated_label: string;
-  bank: {
-    bank_name: string;
-    account_masked: string;
-    verified: boolean;
-    label: string;
-  };
-  processing_withdrawal: {
-    amount_cents: number;
-    reference_number: string;
-    bank_label: string;
-    eta_label: string;
-    status: string;
-  } | null;
-  quick_amounts_cents: number[];
-  cashout_fee_cents: number;
-  payout_accounts: WalletPayoutAccount[];
-  min_withdraw_cents: number;
-}
-
-export interface WalletTransaction {
-  id: number;
-  txn_type: string;
-  icon: string;
-  title: string;
-  subtitle: string;
-  amount_cents: number;
-  status: string;
-  status_label: string;
-  reference_number: string;
-  time_label: string;
-  order_id: number | null;
-}
-
-export interface WalletTransactionsResponse {
-  filter: WalletTxnFilter;
-  count: number;
-  items: WalletTransaction[];
-}
-
-export interface WalletWithdrawResult {
-  ok: boolean;
-  amount_cents: number;
-  fee_cents: number;
-  reference_number: string;
-  message: string;
-  eta_label: string;
 }
 
 export type HistoryPeriod = 'today' | 'yesterday' | 'this_week' | 'this_month' | 'all';
@@ -617,19 +424,13 @@ export interface SupportHelp {
   active_ticket_count: number;
 }
 
-export interface OtpRequestResponse {
-  sent: boolean;
-  dev_code?: string | null;
-}
-
-
 export interface RiderProfileDetail {
   id: number;
   full_name: string;
   email: string | null;
   phone: string | null;
   partner_code: string;
-  rating: number;
+  rating: number | null;
   trip_count: number;
   is_online: boolean;
   approval_status: ApprovalStatus;
@@ -654,4 +455,67 @@ export interface RiderProfileDetail {
   documents_verified_count: number;
   documents_total_count: number;
   documents_valid_until: string;
+}
+
+/** A daily working slot the partner can pick (times are business-local). */
+export interface RiderSlot {
+  id: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  label: string;
+  selected: boolean;
+  is_running: boolean;
+  next_start_at: string;
+  next_end_at: string;
+  is_full: boolean;
+}
+
+export interface RiderSlots {
+  /** False when ops have no active slots: partners can go online any time. */
+  enforced: boolean;
+  timezone: string;
+  slots: RiderSlot[];
+  current_slot_id: number | null;
+  current_slot_ends_at: string | null;
+  next_slot_id: number | null;
+  next_slot_starts_at: string | null;
+  can_go_online_now: boolean;
+}
+
+export type SalaryStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
+
+/** A monthly salary invoice (only approved/paid ones reach the app). */
+export interface SalaryInvoice {
+  id: number;
+  invoice_number: string;
+  rider_name: string;
+  partner_code: string | null;
+  bank_name: string;
+  bank_account_masked: string;
+  ifsc_code: string;
+  upi_id: string | null;
+  period: string;
+  period_label: string;
+  base_salary_cents: number;
+  additions_cents: number;
+  deductions_cents: number;
+  net_cents: number;
+  deliveries_count: number;
+  days_active: number;
+  status: SalaryStatus;
+  notes: string;
+  payment_reference: string | null;
+  approved_at: string | null;
+  paid_at: string | null;
+}
+
+export interface RiderSalary {
+  monthly_salary_cents: number | null;
+  current_period: string;
+  current_period_label: string;
+  current_month_deliveries: number;
+  current_month_days_active: number;
+  total_paid_cents: number;
+  invoices: SalaryInvoice[];
 }

@@ -73,12 +73,13 @@ export function IconEarnings(props: IconProps) {
   );
 }
 
-export function IconWithdrawals(props: IconProps) {
+export function IconSalary(props: IconProps) {
   return (
     <Base {...props}>
-      <path d="M12 3v12" />
-      <path d="M8 11l4 4 4-4" />
-      <path d="M4 17h16" />
+      <rect x="3" y="6" width="18" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6 9v.01" />
+      <path d="M18 15v.01" />
     </Base>
   );
 }
@@ -91,6 +92,15 @@ export function IconReports(props: IconProps) {
       <path d="M8 15v-4" />
       <path d="M12 15V9" />
       <path d="M16 15v-2" />
+    </Base>
+  );
+}
+
+export function IconShifts(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
     </Base>
   );
 }
@@ -135,4 +145,32 @@ export function IconChevronRight(props: IconProps) {
       <path d="M9 6l6 6-6 6" />
     </Base>
   );
+}
+
+export function IconMenu(props: IconProps) {
+  return <Base {...props}><path d="M4 6h16M4 12h16M4 18h16" /></Base>;
+}
+export function IconClose(props: IconProps) {
+  return <Base {...props}><path d="M6 6l12 12M18 6L6 18" /></Base>;
+}
+export function IconLogout(props: IconProps) {
+  return <Base {...props}><path d="M15 17l5-5-5-5M20 12H9M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" /></Base>;
+}
+export function IconRefresh(props: IconProps) {
+  return <Base {...props}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></Base>;
+}
+export function IconPlus(props: IconProps) {
+  return <Base {...props}><path d="M12 5v14M5 12h14" /></Base>;
+}
+export function IconArrowUp(props: IconProps) {
+  return <Base {...props}><path d="M7 14l5-5 5 5" /></Base>;
+}
+export function IconArrowDown(props: IconProps) {
+  return <Base {...props}><path d="M7 10l5 5 5-5" /></Base>;
+}
+export function IconKey(props: IconProps) {
+  return <Base {...props}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M15 8l2 2" /></Base>;
+}
+export function IconUsers(props: IconProps) {
+  return <Base {...props}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6" /></Base>;
 }

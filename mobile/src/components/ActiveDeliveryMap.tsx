@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import type { TrackerMarker } from '@/components/DeliveryTrackerMap';
+import { MISSING_KEY_CAPTION, type TrackerMarker } from '@/components/DeliveryTrackerMap';
 import { DeliveryMapLayer } from '@/components/DeliveryMapLayer';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
-import { useInteractiveMap } from '@/config';
+import { hasMapCredentials, useInteractiveMap } from '@/config';
 import type { LatLng } from '@/lib/map-route';
 import { colors, radius, shadow, spacing } from '@/theme';
 import { Text } from './ui/Text';
@@ -48,9 +48,13 @@ export function ActiveDeliveryMap({
   return (
     <View style={styles.wrap}>
       {useGoogleMap ? (
-        <>
-          <DeliveryMapLayer route={route} markers={nativeMarkers} style={StyleSheet.absoluteFill} onMapReady={handleMapReady} />
+        <DeliveryMapLayer route={route} markers={nativeMarkers} style={StyleSheet.absoluteFill} onMapReady={handleMapReady} />
+      ) : (
+        <MapPlaceholder caption={hasMapCredentials ? etaLabel : MISSING_KEY_CAPTION} />
+      )}
 
+      {useGoogleMap && markers.length ? (
+        <>
           <View style={styles.etaPill} pointerEvents="none">
             <View style={styles.liveDot} />
             <Text variant="caption" style={styles.etaText}>{etaLabel}</Text>
@@ -59,15 +63,15 @@ export function ActiveDeliveryMap({
             <Ionicons name="git-network-outline" size={14} color={colors.primary} />
             <Text variant="caption" style={styles.routeText}>{routeLabel}</Text>
           </View>
-          <View style={styles.mapControls}>
-            <Pressable style={styles.mapBtn} onPress={recenter}>
-              <Ionicons name="locate" size={18} color={colors.text} />
-            </Pressable>
-          </View>
         </>
-      ) : (
-        <MapPlaceholder caption={etaLabel} />
-      )}
+      ) : null}
+      {useGoogleMap ? (
+        <View style={styles.mapControls}>
+          <Pressable style={styles.mapBtn} onPress={recenter}>
+            <Ionicons name="locate" size={18} color={colors.text} />
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }

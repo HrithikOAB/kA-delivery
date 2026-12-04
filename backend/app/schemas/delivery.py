@@ -212,43 +212,6 @@ class EarningsResponse(BaseModel):
     lines: list[EarningLine]
 
 
-class EarningsBucketOut(BaseModel):
-    key: str
-    label: str
-    short: str
-    amount_cents: int
-    trips: int
-    is_today: bool = False
-
-
-class EarningsWeeklyOut(BaseModel):
-    range_label: str
-    total_cents: int
-    pct_change: float
-    trips: int
-    online_minutes: int
-    online_label: str
-    avg_per_delivery_cents: int
-    buckets: list[EarningsBucketOut]
-    peak: EarningsBucketOut | None = None
-
-
-class EarningsDailyOut(BaseModel):
-    total_cents: int
-    trips: int
-    online_minutes: int
-    online_label: str
-    buckets: list[EarningsBucketOut]
-
-
-class EarningsPayoutOut(BaseModel):
-    """Earnings not yet paid out, and where withdrawals go."""
-
-    amount_cents: int
-    bank_name: str
-    bank_account_masked: str
-
-
 class RecentDailyEarningOut(BaseModel):
     key: str
     title: str
@@ -259,15 +222,6 @@ class RecentDailyEarningOut(BaseModel):
     online_label: str
     tip_cents: int
     icon: str = "weekday"
-
-
-class EarningsDetailOut(BaseModel):
-    view: str
-    summary: EarningsSummary
-    weekly: EarningsWeeklyOut
-    daily: EarningsDailyOut
-    payout: EarningsPayoutOut
-    recent_daily: list[RecentDailyEarningOut]
 
 
 class PayoutBreakdownOut(BaseModel):

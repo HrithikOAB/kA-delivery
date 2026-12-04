@@ -148,9 +148,7 @@ export interface PartnerListItem {
   vehicle_model: string;
   vehicle_number: string;
   operating_hub: string;
-  wallet_balance_cents: number;
-  week_earnings_cents: number;
-  payout_pending: boolean;
+  monthly_salary_cents: number | null;
   active_order_id: number | null;
   last_lat: number | null;
   last_lng: number | null;
@@ -168,18 +166,6 @@ export interface AdminDeliveryRow {
   earning_cents: number;
   delivered_at: string | null;
   created_at: string;
-}
-
-export interface PartnerWalletTxn {
-  id: number;
-  reference_number: string;
-  txn_type: string;
-  title: string;
-  subtitle: string;
-  amount_cents: number;
-  status: string;
-  created_at: string;
-  balance_after_cents: number | null;
 }
 
 export interface PartnerActiveOrder {
@@ -215,20 +201,13 @@ export interface PartnerDetail extends PartnerListItem {
   emergency_contact: string;
   contact_email: string | null;
   vehicle_fuel_type: string | null;
-  shift_preference: string;
-  max_active_orders: number;
-  total_earned_cents: number;
+  shift_preference: string | null;
   cancel_rate_pct: number;
   tenure_months: number;
-  wallet_locked_cents: number;
-  wallet_available_cents: number;
-  wallet_total_cents: number;
   upi_id: string | null;
   ifsc_code: string;
-  daily_cashout_limit_cents: number;
   documents: RiderDocument[];
   kyc_items: PartnerKycItem[];
-  wallet_transactions: PartnerWalletTxn[];
   active_order: PartnerActiveOrder | null;
   delivery_history: PartnerDeliveryRow[];
   admin_notes: PartnerAdminNote[];
@@ -238,6 +217,8 @@ export interface PartnerDetail extends PartnerListItem {
 }
 
 export interface PartnerUpdatePayload {
+  /** 0 clears it. */
+  monthly_salary_cents?: number | null;
   full_name?: string;
   phone?: string;
   email?: string;
@@ -321,6 +302,7 @@ export interface OrderDetail extends OrderSummary {
   external_reference: string | null;
   external_note: string | null;
   external_status: string | null;
+  external_rider: ExternalRiderInfo | null;
   source: string;
   mess: OrderMessInfo | null;
   customer: OrderCustomerInfo | null;
@@ -345,7 +327,7 @@ export interface CandidateRider {
   unavailable_reason: string | null;
 }
 
-export type ExternalProvider = 'zomato' | 'swiggy' | 'other';
+export type ExternalProvider = 'porter' | 'rapido' | 'uber' | 'zomato' | 'swiggy' | 'other';
 export type ExternalDeliveryStatus = 'assigned' | 'picked_up' | 'delivered' | 'cancelled';
 
 export interface AssignOrderPayload {
@@ -354,6 +336,58 @@ export interface AssignOrderPayload {
   provider?: ExternalProvider;
   reference?: string;
   note?: string;
+  // Courier details when booked on an external portal (shown in the consumer app).
+  rider_name?: string;
+  rider_phone?: string;
+  vehicle_type?: string;
+  vehicle_number?: string;
+  tracking_url?: string;
+}
+
+export interface ExternalRiderInfo {
+  name: string | null;
+  phone: string | null;
+  vehicle_type: string | null;
+  vehicle_number: string | null;
+  tracking_url: string | null;
+}
+
+export interface ShiftSlot {
+  id: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  label: string;
+  is_active: boolean;
+  max_riders: number | null;
+  sort_order: number;
+  rider_count: number;
+}
+
+export type ShiftSlotPayload = Partial<Pick<ShiftSlot, 'name' | 'start_time' | 'end_time' | 'is_active' | 'max_riders' | 'sort_order'>>;
+
+export interface RiderSlot {
+  id: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  label: string;
+  selected: boolean;
+  is_running: boolean;
+  next_start_at: string;
+  next_end_at: string;
+  is_full: boolean;
+}
+
+export interface RiderSlots {
+  enforced: boolean;
+  timezone: string;
+  slots: RiderSlot[];
+  current_slot_id: number | null;
+  current_slot_ends_at: string | null;
+  next_slot_id: number | null;
+  next_slot_starts_at: string | null;
+  can_go_online_now: boolean;
 }
 
 export interface RiderMarker {
@@ -386,98 +420,150 @@ export interface ActiveDelivery {
 }
 
 
-export interface WithdrawalRequest {
+export interface PartnerLoginCode {
+  code: string;
+  phone: string;
+  expires_at: string;
+  valid_minutes: number;
+}
+
+export type SalaryStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
+
+export interface SalaryInvoice {
   id: number;
-  reference_number: string;
-  payout_cycle: string;
-  created_at: string;
+  invoice_number: string;
   rider_id: number;
   rider_name: string;
+  rider_phone: string | null;
   partner_code: string | null;
-  fleet_tier: string;
-  rating: number | null;
-  amount_cents: number;
-  fee_cents: number;
-  net_amount_cents: number;
-  wallet_balance_cents: number;
-  post_cashout_balance_cents: number;
   bank_name: string;
   bank_account_masked: string;
   ifsc_code: string;
-  account_holder: string;
-  bank_verified: boolean;
-  risk_score: number;
-  risk_label: string;
-  risk_note: string;
-  status: 'pending_review' | 'approved' | 'rejected';
-  admin_note: string | null;
-  requires_dual_signoff: boolean;
-  auto_disburse_eligible: boolean;
-  reviewed_at: string | null;
+  upi_id: string | null;
+  period: string;
+  period_label: string;
+  base_salary_cents: number;
+  additions_cents: number;
+  deductions_cents: number;
+  net_cents: number;
+  deliveries_count: number;
+  days_active: number;
+  status: SalaryStatus;
+  notes: string;
+  payment_reference: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  paid_at: string | null;
+  cancelled_reason: string | null;
+  created_at: string;
 }
 
-export interface WithdrawalSummary {
-  pending_count: number;
-  pending_amount_cents: number;
-  approved_today_count: number;
-  approved_today_amount_cents: number;
-  rejected_count: number;
-  rejected_amount_cents: number;
-  escrow_reserve_cents: number;
-  liquidity_ratio: number;
-  total_count: number;
+export interface SalaryList {
+  period: string | null;
+  items: SalaryInvoice[];
+  totals: Partial<Record<SalaryStatus, { count: number; net_cents: number }>>;
 }
 
-export interface WithdrawalDetail extends WithdrawalRequest {
-  priority_queue: boolean;
-  partner: {
-    rider_id: number;
-    full_name: string;
-    partner_code: string | null;
-    operating_hub: string;
-    rating: number | null;
-    total_deliveries: number;
-    active_since: string | null;
-    fleet_tier: string;
-    phone: string | null;
-    kyc_compliance_pct: number;
-    kyc_items: { label: string; value: string; ok: boolean }[];
-    documents: { doc_type: string; status: string; original_name: string }[];
-  };
-  wallet: {
-    gross_total_cents: number;
-    escrow_locked_cents: number;
-    available_cashout_cents: number;
-    post_withdrawal_cents: number;
-    daily_limit_cents: number;
-    daily_limit_remaining_cents: number;
-    daily_utilization_pct: number;
-  };
-  bank: {
-    bank_name: string;
-    branch: string;
-    account_masked: string;
-    ifsc_code: string;
-    account_holder: string;
-    penny_drop_verified: boolean;
-    name_match_pct: number | null;
-  };
-  earning_components: {
-    reference: string;
-    title: string;
-    category: string;
-    timestamp: string;
-    status: string;
-    amount_cents: number;
+export interface SalaryGenerateResult {
+  created: SalaryInvoice[];
+  skipped: { rider_id: number; name: string; reason: string }[];
+}
+
+export interface SalaryInvoiceUpdate {
+  base_salary_cents?: number;
+  additions_cents?: number;
+  deductions_cents?: number;
+  notes?: string;
+  refresh_activity?: boolean;
+}
+
+// --- Live fleet ------------------------------------------------------------
+export interface FleetOrder {
+  order_id: number;
+  order_ref: string;
+  order_status: string;
+  /** offered | accepted | en_route_to_mess | picked_up | delivering */
+  delivery_status: string;
+  sequence: number;
+  picked_up: boolean;
+  pickup: { name: string; address: string; phone: string | null; lat: number | null; lng: number | null };
+  dropoff: { customer_name: string; phone: string | null; address: string; note: string; lat: number | null; lng: number | null };
+}
+
+export interface FleetPartner {
+  rider_id: number;
+  full_name: string;
+  phone: string | null;
+  partner_code: string | null;
+  vehicle_type: string;
+  vehicle_number: string;
+  is_online: boolean;
+  state: 'on_delivery' | 'idle' | 'offline';
+  shift_label: string | null;
+  location: {
+    lat: number; lng: number; heading: number | null; speed: number | null; accuracy: number | null;
+    updated_at: string; is_stale: boolean; age_seconds: number;
+  } | null;
+  orders: FleetOrder[];
+}
+
+export interface Fleet {
+  partners: FleetPartner[];
+  counts: { online: number; on_delivery: number; idle: number; offline: number };
+}
+
+// --- Admin accounts / lifecycle -------------------------------------------
+export type AdminRoleName = 'super_admin' | 'partner_verification' | 'operations' | 'support';
+
+export interface AdminUser {
+  id: number;
+  email: string | null;
+  full_name: string;
+  admin_role: AdminRoleName;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PartnerCreatePayload {
+  full_name: string;
+  phone: string;
+  email?: string;
+  vehicle_type: string;
+  vehicle_number: string;
+  license_number?: string;
+  emergency_contact?: string;
+  operating_hub?: string;
+  monthly_salary_cents?: number | null;
+  approve: boolean;
+}
+
+// --- Dashboard analytics ----------------------------------------------------
+export interface AnalyticsTotals {
+  orders: number;
+  delivered: number;
+  cancelled: number;
+  gmv_cents: number;
+  avg_order_cents: number;
+  completion_rate: number | null;
+  avg_delivery_minutes?: number | null;
+}
+
+export interface Analytics {
+  days: number;
+  timezone: string;
+  totals: AnalyticsTotals;
+  previous: AnalyticsTotals;
+  series: {
+    date: string;
+    orders: number;
+    delivered: number;
+    cancelled: number;
+    gmv_cents: number;
+    avg_delivery_minutes: number | null;
   }[];
-  payout_history: {
-    reference_number: string;
-    created_at: string;
-    amount_cents: number;
-    mode: string;
-    utr: string;
-    status: string;
-  }[];
-  risk: { score: number; label: string; checks: { label: string; ok: boolean }[] };
-  reject_reasons: string[];
+  hourly: number[];
+  status_mix: { status: string; count: number }[];
+  fulfillment: { type: string; count: number }[];
+  top_partners: { rider_id: number; full_name: string; deliveries: number }[];
+  top_messes: { mess_id: number; name: string; orders: number }[];
 }

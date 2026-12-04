@@ -3,23 +3,20 @@
  */
 import { File as FsFile, UploadType } from 'expo-file-system';
 import { config } from '@/config';
+import { refreshAccessToken, SessionExpiredError } from '@/lib/session';
 import type { DeliveryHistoryResponse, HistoryPeriod, HistoryStatus,
   Batch,
   DeliveryCompletion,
   DeliveryHandover,
   DeliveryPhotoResult,
   VerifyOtpResult,
-  WalletDetails,
-  WalletTransactionsResponse,
-  WalletTxnFilter,
-  WalletWithdrawResult,
   PickupDetail,
   DeliveryIssue,
-  CashoutResult,
-  EarningsDetailResponse,
   EarningsResponse,
-  OtpRequestResponse,
   Offer,
+  RiderSalary,
+  RiderSlots,
+  SalaryInvoice,
   OfferDetail,
   RiderDashboard,
   SupportHelp,
@@ -51,18 +48,26 @@ async function request<T>(
   options: { method?: string; body?: unknown; auth?: boolean } = {}
 ): Promise<T> {
   const { method = 'GET', body, auth = true } = options;
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (auth && authToken) headers.Authorization = `Bearer ${authToken}`;
 
-  let resp: Response;
-  try {
-    resp = await fetch(`${config.apiUrl}/api/v1${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError(0, 'Network error — is the backend reachable?');
+  const send = async (token: string | null): Promise<Response> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (auth && token) headers.Authorization = `Bearer ${token}`;
+    try {
+      return await fetch(`${config.apiUrl}/api/v1${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new ApiError(0, 'Network error — is the backend reachable?');
+    }
+  };
+
+  let resp = await send(authToken);
+  // Access token expired: renew with the refresh token and retry once.
+  if (resp.status === 401 && auth && authToken) {
+    const renewed = await renewToken();
+    resp = await send(renewed);
   }
 
   if (resp.status === 204) return undefined as T;
@@ -73,6 +78,21 @@ async function request<T>(
     throw new ApiError(resp.status, extractDetail(data) ?? `Request failed (${resp.status})`);
   }
   return data as T;
+}
+
+/** Refresh the access token; maps failures onto ApiError for callers. */
+async function renewToken(): Promise<string> {
+  try {
+    const token = await refreshAccessToken();
+    authToken = token;
+    return token;
+  } catch (err) {
+    if (err instanceof SessionExpiredError) {
+      authToken = null;
+      throw new ApiError(401, err.message);
+    }
+    throw new ApiError(0, 'Network error — could not renew your session');
+  }
 }
 
 function safeJson(text: string): unknown {
@@ -215,15 +235,24 @@ async function uploadViaFetch<T>(path: string, fileUri: string, opts: UploadOpts
  * unavailable). Extra form fields go in `parameters`.
  */
 async function uploadMultipart<T>(path: string, fileUri: string, opts: UploadOpts): Promise<T> {
-  if (hasNativeFileUpload()) return uploadViaNativeFile<T>(path, fileUri, opts);
-  return uploadViaFetch<T>(path, fileUri, opts);
+  const upload = () =>
+    hasNativeFileUpload() ? uploadViaNativeFile<T>(path, fileUri, opts) : uploadViaFetch<T>(path, fileUri, opts);
+  try {
+    return await upload();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401 && authToken) {
+      await renewToken();
+      return upload();
+    }
+    throw err;
+  }
 }
 
 export const api = {
-  loginRider: (email: string, password: string) =>
-    request<Token>('/auth/rider/login', { method: 'POST', body: { email, password }, auth: false }),
-  requestRiderOtp: (phone: string) =>
-    request<OtpRequestResponse>('/auth/rider/otp/request', { method: 'POST', body: { phone }, auth: false }),
+  /** Turn a still-valid access token into a persistent session (older installs). */
+  startSession: () => request<Token>('/auth/session', { method: 'POST' }),
+  logout: (refresh_token: string) =>
+    request<void>('/auth/logout', { method: 'POST', body: { refresh_token }, auth: false }),
   verifyRiderOtp: (phone: string, code: string) =>
     request<Token>('/auth/rider/otp/verify', { method: 'POST', body: { phone, code }, auth: false }),
   registerRider: (body: {
@@ -261,13 +290,13 @@ export const api = {
 
   riderOnline: () => request<void>('/rider/online', { method: 'POST' }),
   riderOffline: () => request<void>('/rider/offline', { method: 'POST' }),
+  riderSlots: () => request<RiderSlots>('/rider/slots'),
+  riderSalary: () => request<RiderSalary>('/rider/salary'),
+  riderSalaryInvoice: (id: number) => request<SalaryInvoice>(`/rider/salary/invoices/${id}`),
   riderOffers: () => request<Offer[]>('/rider/offers'),
   offerDetail: (offerId: number) => request<OfferDetail>(`/rider/offers/${offerId}`),
   riderActive: () => request<Batch | null>('/rider/active'),
   riderEarnings: () => request<EarningsResponse>('/rider/earnings'),
-  riderEarningsDetail: (view: 'weekly' | 'daily' = 'weekly') =>
-    request<EarningsDetailResponse>(`/rider/earnings/detail?view=${view}`),
-  riderCashout: () => request<CashoutResult>('/rider/earnings/cashout', { method: 'POST' }),
   riderHistory: (status: HistoryStatus = 'completed', period: HistoryPeriod = 'this_week') =>
     request<DeliveryHistoryResponse>(`/rider/history?status=${status}&period=${period}`),
   riderDashboard: () => request<RiderDashboard>('/rider/dashboard'),
@@ -313,7 +342,7 @@ export const api = {
   },
   directions: (originLat: number, originLng: number, destLat: number, destLng: number) =>
     request<{
-      points: Array<{ lat: number; lng: number }>;
+      points: { lat: number; lng: number }[];
       distance_meters: number | null;
       duration_seconds: number | null;
       source: string;
@@ -362,9 +391,4 @@ export const api = {
     }),
   deliveryCompletion: (deliveryId: number) =>
     request<DeliveryCompletion>(`/deliveries/${deliveryId}/completion`),
-  riderWallet: () => request<WalletDetails>('/rider/wallet'),
-  riderWalletTransactions: (filter: WalletTxnFilter = 'all') =>
-    request<WalletTransactionsResponse>(`/rider/wallet/transactions?filter=${filter}`),
-  riderWalletWithdraw: (amount_cents: number, account_id = 'bank_primary') =>
-    request<WalletWithdrawResult>('/rider/wallet/withdraw', { method: 'POST', body: { amount_cents, account_id } }),
 };

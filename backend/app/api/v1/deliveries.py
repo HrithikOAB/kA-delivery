@@ -26,17 +26,14 @@ from app.schemas.delivery import (
     DeliveryCompletionOut,
     DeliveryHandoverOut,
     DeliveryPhotoOut,
-    OfferOut,
     VerifyOtpResultOut,
 )
 from app.services import (
     active_delivery_service,
     pickup_service,
     dispatch_service,
-    earnings_service,
     completion_service,
     handover_service,
-    history_service,
     notification_service,
     payment_service,
     state_machine,

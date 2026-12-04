@@ -136,9 +136,23 @@ def hydrate_from_external(db: Session, order: Order) -> None:
     customer = _match_or_create_customer(db, c)
     order.customer_id = customer.id
     order.customer_phone = c.contact_number or customer.phone
-    order.address_text = c.address.strip()[:255]
-    order.address_lat = c.location.latitude
-    order.address_lng = c.location.longitude
+    new_address = c.address.strip()[:255]
+    lat, lng = c.location.latitude, c.location.longitude
+    if lat is None or lng is None:
+        if new_address == order.address_text and order.address_lat is not None:
+            # Already geocoded this address earlier — keep it (no repeat API call).
+            lat, lng = order.address_lat, order.address_lng
+        else:
+            # The platform sent no coordinates: find the drop point from the
+            # address with Google Geocoding (biased to the kitchen's area).
+            from app.services.maps_service import geocode_address
+
+            point = geocode_address(new_address, near=(m.location.latitude, m.location.longitude))
+            if point is not None:
+                lat, lng = point
+    order.address_text = new_address
+    order.address_lat = lat
+    order.address_lng = lng
     order.customer_note = c.instruction.strip()[:512]
 
     subtotal = to_cents(d.item_total)

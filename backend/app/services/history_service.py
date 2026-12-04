@@ -6,9 +6,8 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.models.delivery import Delivery
-from app.models.enums import DeliveryStatus, OrderStatus
+from app.models.enums import DeliveryStatus
 from app.models.mess import Mess
 from app.models.order import Order
 from app.services.eta_service import haversine_km

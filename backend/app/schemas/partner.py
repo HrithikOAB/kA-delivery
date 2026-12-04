@@ -68,7 +68,7 @@ class RiderProfileDetailOut(BaseModel):
     email: str | None = None
     phone: str | None = None
     partner_code: str
-    rating: float
+    rating: float | None = None
     trip_count: int
     is_online: bool
     approval_status: ApprovalStatus
@@ -182,76 +182,3 @@ class DeliveryHistoryOut(BaseModel):
     items: list[DeliveryHistoryItemOut]
 
 
-class WalletBankOut(BaseModel):
-    bank_name: str
-    account_masked: str
-    verified: bool
-    label: str
-
-
-class WalletPayoutAccountOut(BaseModel):
-    id: str
-    type: str
-    label: str
-    account_masked: str
-    holder_name: str
-    verified: bool
-    is_primary: bool
-    eta_label: str
-    icon: str
-
-
-class ProcessingWithdrawalOut(BaseModel):
-    amount_cents: int
-    reference_number: str
-    bank_label: str
-    eta_label: str
-    status: str
-
-
-class WalletOut(BaseModel):
-    total_balance_cents: int
-    locked_balance_cents: int
-    available_balance_cents: int
-    instant_payout_active: bool
-    updated_label: str
-    bank: WalletBankOut
-    processing_withdrawal: ProcessingWithdrawalOut | None = None
-    quick_amounts_cents: list[int]
-    cashout_fee_cents: int
-    payout_accounts: list[WalletPayoutAccountOut]
-    min_withdraw_cents: int
-
-
-class WalletTransactionOut(BaseModel):
-    id: int
-    txn_type: str
-    icon: str
-    title: str
-    subtitle: str
-    amount_cents: int
-    status: str
-    status_label: str
-    reference_number: str
-    time_label: str
-    order_id: int | None = None
-
-
-class WalletTransactionsOut(BaseModel):
-    filter: str
-    count: int
-    items: list[WalletTransactionOut]
-
-
-class WalletWithdrawRequest(BaseModel):
-    amount_cents: int = Field(gt=0)
-    account_id: str = "bank_primary"
-
-
-class WalletWithdrawOut(BaseModel):
-    ok: bool
-    amount_cents: int
-    fee_cents: int
-    reference_number: str
-    message: str
-    eta_label: str

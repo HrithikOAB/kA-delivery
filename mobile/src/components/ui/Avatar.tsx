@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import { colors, radius } from '@/theme';
+import { colors } from '@/theme';
 import { Text } from './Text';
 
 export function Avatar({ name, size = 48 }: { name: string; size?: number }) {

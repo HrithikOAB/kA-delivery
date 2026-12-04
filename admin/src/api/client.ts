@@ -1,8 +1,12 @@
 /** Typed admin API client. JWT is kept in memory + localStorage. */
 import { config } from '@/config';
-import { recordApiCall } from '@/api/api-log';
 import type {
   ActiveDelivery,
+  Analytics,
+  AdminRoleName,
+  AdminUser,
+  Fleet,
+  PartnerCreatePayload,
   AssignOrderPayload,
   CandidateRider,
   DeliveryIssue,
@@ -19,10 +23,15 @@ import type {
   PartnerListItem,
   PartnerApiKey,
   PartnerApiKeySecret,
+  PartnerLoginCode,
+  RiderSlots,
+  SalaryGenerateResult,
+  SalaryInvoice,
+  SalaryInvoiceUpdate,
+  SalaryList,
+  ShiftSlot,
+  ShiftSlotPayload,
   Token,
-  WithdrawalRequest,
-  WithdrawalSummary,
-  WithdrawalDetail,
 } from '@/api/types';
 
 const TOKEN_KEY = 'digimess.admin.token';
@@ -53,16 +62,6 @@ async function request<T>(
   const { method = 'GET', body, auth = true } = options;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (auth && authToken) headers.Authorization = `Bearer ${authToken}`;
-  const started = performance.now();
-  const log = (fields: { status: number; ok: boolean; responseBody?: unknown; error?: string }) =>
-    recordApiCall({
-      method,
-      path,
-      requestBody: body,
-      durationMs: Math.round(performance.now() - started),
-      timestamp: Date.now(),
-      ...fields,
-    });
   let resp: Response;
   try {
     resp = await fetch(`${config.apiUrl}/api/v1${path}`, {
@@ -71,19 +70,16 @@ async function request<T>(
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    log({ status: 0, ok: false, error: 'Network error' });
     throw new ApiError(0, 'Network error — is the backend reachable?');
   }
   if (resp.status === 401) {
     setToken(null);
   }
   if (resp.status === 204) {
-    log({ status: 204, ok: true });
     return undefined as T;
   }
   const text = await resp.text();
   const data = text ? safeJson(text) : null;
-  log({ status: resp.status, ok: resp.ok, responseBody: data });
   if (!resp.ok) {
     throw new ApiError(resp.status, extractDetail(data) ?? `Request failed (${resp.status})`);
   }
@@ -155,8 +151,9 @@ export const api = {
     request<PartnerDetail>(`/admin/partners/${riderId}/reactivate`, { method: 'POST', body: { reason } }),
 
   // Orders & issues
-  orders: (params: { q?: string; status?: string } = {}) =>
-    request<Page<OrderSummary>>(`/admin/orders${qs({ ...params, limit: 200 })}`),
+  orders: (params: { q?: string; status?: string; fulfillment?: string; limit?: number; offset?: number } = {}) =>
+    request<Page<OrderSummary>>(`/admin/orders${qs({ limit: 200, ...params })}`),
+  analytics: (days = 14) => request<Analytics>(`/admin/analytics${qs({ days })}`),
   order: (orderId: number) => request<OrderDetail>(`/admin/orders/${orderId}`),
   orderCandidates: (orderId: number) =>
     request<CandidateRider[]>(`/admin/orders/${orderId}/candidate-riders`),
@@ -173,17 +170,78 @@ export const api = {
     request<DeliveryIssue>(`/admin/issues/${issueId}/resolve`, { method: 'POST' }),
 
   // Operations
-  withdrawalsSummary: () => request<WithdrawalSummary>('/admin/withdrawals/summary'),
-  withdrawal: (id: number) => request<WithdrawalDetail>(`/admin/withdrawals/${id}`),
-  withdrawals: (params: { status?: string; q?: string } = {}) =>
-    request<Page<WithdrawalRequest>>(`/admin/withdrawals${qs({ ...params, limit: 200 })}`),
-  approveWithdrawal: (id: number) => request<WithdrawalRequest>(`/admin/withdrawals/${id}/approve`, { method: 'POST' }),
-  rejectWithdrawal: (id: number, reason: string) =>
-    request<WithdrawalRequest>(`/admin/withdrawals/${id}/reject`, { method: 'POST', body: { reason } }),
-  bulkApproveWithdrawals: (ids: number[]) =>
-    request<{ count: number }>('/admin/withdrawals/bulk-approve', { method: 'POST', body: { ids } }),
+  // Salary invoices
+  salaryInvoices: (params: { period?: string; status?: string } = {}) =>
+    request<SalaryList>(`/admin/salary/invoices${qs(params)}`),
+  salaryInvoice: (id: number) => request<SalaryInvoice>(`/admin/salary/invoices/${id}`),
+  generateSalary: (period: string, riderId?: number) =>
+    request<SalaryGenerateResult>('/admin/salary/invoices/generate', { method: 'POST', body: { period, rider_id: riderId } }),
+  updateSalaryInvoice: (id: number, body: SalaryInvoiceUpdate) =>
+    request<SalaryInvoice>(`/admin/salary/invoices/${id}`, { method: 'PATCH', body }),
+  approveSalaryInvoice: (id: number) =>
+    request<SalaryInvoice>(`/admin/salary/invoices/${id}/approve`, { method: 'POST' }),
+  paySalaryInvoice: (id: number, payment_reference: string) =>
+    request<SalaryInvoice>(`/admin/salary/invoices/${id}/paid`, { method: 'POST', body: { payment_reference } }),
+  cancelSalaryInvoice: (id: number, reason: string) =>
+    request<SalaryInvoice>(`/admin/salary/invoices/${id}/cancel`, { method: 'POST', body: { reason } }),
+  deleteSalaryInvoice: (id: number) =>
+    request<void>(`/admin/salary/invoices/${id}`, { method: 'DELETE' }),
+
+  directions: (origin: { lat: number; lng: number }, dest: { lat: number; lng: number }) =>
+    request<{
+      points: { lat: number; lng: number }[];
+      distance_meters: number | null;
+      duration_seconds: number | null;
+      source: string;
+    }>(`/admin/maps/directions${qs({ origin_lat: origin.lat, origin_lng: origin.lng, dest_lat: dest.lat, dest_lng: dest.lng })}`),
+
+  orderTracking: (orderId: number) =>
+    request<{
+      status: string;
+      rider_name: string | null;
+      rider_location: { lat: number; lng: number; is_stale: boolean; age_seconds: number } | null;
+    }>(`/admin/orders/${orderId}/tracking`),
+  fleet: (includeOffline = false) => request<Fleet>(`/admin/fleet/live${qs({ include_offline: includeOffline || undefined })}`),
+
+  // Partner lifecycle
+  createPartner: (body: PartnerCreatePayload) =>
+    request<{ rider_id: number; full_name: string; phone: string | null; partner_code: string | null }>('/admin/partners', { method: 'POST', body }),
+  signOutPartner: (riderId: number) =>
+    request<{ sessions_revoked: number }>(`/admin/partners/${riderId}/sign-out`, { method: 'POST' }),
+  deletePartner: (riderId: number, reason: string) =>
+    request<void>(`/admin/partners/${riderId}/delete`, { method: 'POST', body: { reason } }),
+
+  // Order lifecycle
+  cancelOrder: (orderId: number, reason: string) =>
+    request<{ order_id: number; status: string }>(`/admin/orders/${orderId}/cancel`, { method: 'POST', body: { reason } }),
+  deleteOrder: (orderId: number, reason: string) =>
+    request<void>(`/admin/orders/${orderId}/delete`, { method: 'POST', body: { reason } }),
+
+  // Admin accounts (super admin)
+  admins: () => request<AdminUser[]>('/admin/admins'),
+  createAdmin: (body: { email: string; full_name: string; password: string; admin_role: AdminRoleName }) =>
+    request<AdminUser>('/admin/admins', { method: 'POST', body }),
+  updateAdmin: (id: number, body: { full_name?: string; admin_role?: AdminRoleName; is_active?: boolean }) =>
+    request<AdminUser>(`/admin/admins/${id}`, { method: 'PATCH', body }),
+  resetAdminPassword: (id: number, password: string) =>
+    request<void>(`/admin/admins/${id}/password`, { method: 'POST', body: { password } }),
+  deleteAdmin: (id: number) => request<void>(`/admin/admins/${id}/delete`, { method: 'POST' }),
 
   activeDeliveries: () => request<ActiveDelivery[]>('/admin/deliveries/active'),
+
+  // Shift slots
+  shiftSlots: () => request<ShiftSlot[]>('/admin/shift-slots'),
+  createShiftSlot: (body: ShiftSlotPayload) =>
+    request<ShiftSlot>('/admin/shift-slots', { method: 'POST', body }),
+  updateShiftSlot: (id: number, body: ShiftSlotPayload) =>
+    request<ShiftSlot>(`/admin/shift-slots/${id}`, { method: 'PATCH', body }),
+  deleteShiftSlot: (id: number) =>
+    request<void>(`/admin/shift-slots/${id}`, { method: 'DELETE' }),
+  partnerLoginCode: (riderId: number) =>
+    request<PartnerLoginCode>(`/admin/partners/${riderId}/login-code`, { method: 'POST' }),
+  partnerSlots: (riderId: number) => request<RiderSlots>(`/admin/partners/${riderId}/slots`),
+  setPartnerSlots: (riderId: number, slotIds: number[]) =>
+    request<RiderSlots>(`/admin/partners/${riderId}/slots`, { method: 'PUT', body: { slot_ids: slotIds } }),
 
   // Partner API keys (super admin)
   apiKeys: () => request<PartnerApiKey[]>('/admin/api-keys'),

@@ -12,13 +12,11 @@ from app.models.delivery import Delivery
 from app.models.mess import Mess
 from app.models.order import Order
 from app.models.user import User
+from app.services.order_labels import order_ref
 from app.services.otp_service import otp_is_expired, otp_matches
 
 _ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic"}
 _EXT = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".heic": "image/heic"}
-DEFAULT_INSTRUCTIONS = (
-    "Contactless handover requested: Hand over package at doorstep, ask customer for delivery OTP."
-)
 OTP_VERIFY_TTL_SECONDS = 1800
 
 
@@ -35,15 +33,11 @@ def _handover_type_label(handover_type: str) -> str:
 
 
 def ensure_handover_defaults(delivery: Delivery, order: Order) -> None:
+    """Handover type defaults to doorstep; instructions come from the customer only."""
     if not delivery.handover_type:
         delivery.handover_type = "doorstep"
-    if not delivery.handover_instructions:
-        if order.is_test:
-            delivery.handover_instructions = DEFAULT_INSTRUCTIONS
-        else:
-            delivery.handover_instructions = DEFAULT_INSTRUCTIONS
-    if not delivery.priority_note:
-        delivery.priority_note = "Priority Note"
+    if not delivery.handover_instructions and order.customer_note:
+        delivery.handover_instructions = order.customer_note
 
 
 def build_handover(
@@ -56,13 +50,13 @@ def build_handover(
     return {
         "delivery_id": delivery.id,
         "order_id": order.id,
-        "ticket_ref": _ticket_ref(order.id),
+        "ticket_ref": order_ref(order),
         "phase_label": "HANDOVER",
         "handover_type": delivery.handover_type,
         "handover_type_label": _handover_type_label(delivery.handover_type),
         "priority_note": delivery.priority_note,
         "instructions": delivery.handover_instructions,
-        "customer_name": customer.full_name if customer else "Customer",
+        "customer_name": customer.full_name if customer else "",
         "address_text": order.address_text,
         "mess_name": mess.name if mess else "Kitchen",
         "otp_verified": _is_otp_verified(delivery),
@@ -94,6 +88,11 @@ def _photo_dir(delivery_id: int) -> str:
 
 
 def save_delivery_photo(delivery: Delivery, upload: UploadFile) -> dict:
+    from app.models.enums import DeliveryStatus
+
+    # Proof of delivery is frozen once the stop is complete.
+    if delivery.status not in (DeliveryStatus.picked_up, DeliveryStatus.delivering):
+        raise HTTPException(status_code=409, detail="Photo can only be added while delivering")
     content_type = upload.content_type or "application/octet-stream"
     if content_type not in _ALLOWED_IMAGE_TYPES:
         raise HTTPException(status_code=415, detail="Upload a JPG, PNG, WEBP or HEIC image")

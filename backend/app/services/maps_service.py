@@ -220,3 +220,40 @@ async def get_place_details(place_id: str) -> dict[str, float | str] | None:
         "label": (place.get("displayName") or {}).get("text") or "Selected place",
         "address": place.get("formattedAddress") or "",
     }
+
+
+GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+
+
+def geocode_address(address: str, near: tuple[float, float] | None = None, max_km: float = 50.0) -> tuple[float, float] | None:
+    """Google Geocoding for a drop-off address that arrived without coordinates.
+
+    Biased to India and to a ~20 km box around ``near`` (the kitchen); a result
+    farther than ``max_km`` from it is rejected as a wrong match.
+    """
+    api_key = settings.google_maps_api_key.strip()
+    text = (address or "").strip()
+    if not api_key or not text:
+        return None
+    params = {"address": text, "key": api_key, "region": "in", "components": "country:IN"}
+    if near is not None:
+        lat, lng = near
+        params["bounds"] = f"{lat - 0.2},{lng - 0.2}|{lat + 0.2},{lng + 0.2}"
+    try:
+        resp = httpx.get(GEOCODE_URL, params=params, timeout=8.0)
+        data = resp.json()
+    except Exception:
+        logger.exception("Geocoding request failed")
+        return None
+    if data.get("status") != "OK" or not data.get("results"):
+        logger.warning("Geocoding %s for %r: %s", data.get("status"), text[:80], data.get("error_message", ""))
+        return None
+    loc = data["results"][0]["geometry"]["location"]
+    point = (float(loc["lat"]), float(loc["lng"]))
+    if near is not None:
+        from app.services.eta_service import haversine_km
+
+        if haversine_km(near[0], near[1], point[0], point[1]) > max_km:
+            logger.warning("Geocoded %r is >%s km from the kitchen; ignoring", text[:80], max_km)
+            return None
+    return point

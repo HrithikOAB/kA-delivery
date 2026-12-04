@@ -8,7 +8,7 @@ type GoogleMapsGlobal = {
     LatLngBounds: new () => { extend: (point: { lat: number; lng: number }) => unknown };
     Polyline: new (opts?: Record<string, unknown>) => {
       setMap: (map: unknown | null) => void;
-      setPath: (path: Array<{ lat: number; lng: number }>) => void;
+      setPath: (path: { lat: number; lng: number }[]) => void;
     };
     Marker: new (opts?: Record<string, unknown>) => { setMap: (map: unknown | null) => void };
     SymbolPath: { CIRCLE: unknown };
@@ -46,16 +46,14 @@ export function loadGoogleMapsScript(apiKey: string): Promise<void> {
   return loadPromise;
 }
 
+const MISSING_KEY = new Error('Missing map API key');
+
 export function useGoogleMapsScript(apiKey: string) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
-    if (!apiKey.trim()) {
-      setReady(false);
-      setError(new Error('Missing map API key'));
-      return;
-    }
+    if (!apiKey.trim()) return;
 
     let cancelled = false;
     void loadGoogleMapsScript(apiKey)
@@ -77,5 +75,6 @@ export function useGoogleMapsScript(apiKey: string) {
     };
   }, [apiKey]);
 
+  if (!apiKey.trim()) return { ready: false, error: MISSING_KEY };
   return { ready, error };
 }

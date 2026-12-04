@@ -18,7 +18,6 @@ from app.models.rider_document import RiderDocument
 from app.models.user import RiderProfile, User
 from app.models.delivery import Delivery, DeliveryBatch
 from app.models.delivery_issue import DeliveryIssue
-from datetime import datetime, timedelta, timezone
 
 from app.models.enums import (
     ACTIVE_ORDER_STATUSES,
@@ -26,15 +25,14 @@ from app.models.enums import (
     DeliveryIssueStatus,
     DeliveryStatus,
     OrderStatus,
-    PayoutStatus,
 )
 from app.models.mess import Mess
 from app.models.order import Order
-from app.schemas.maps import PlaceAutocompleteIn, PlaceDetailsOut, PlaceSuggestionOut
+from app.schemas.maps import DirectionsOut, LatLngOut, PlaceAutocompleteIn, PlaceDetailsOut, PlaceSuggestionOut
 from app.schemas.admin import (
+    PartnerLoginCodeOut,
     FleetLeaderOut,
     ActiveDeliveryOut,
-    AdminDeliveryRow,
     AssignOrderRequest,
     AuditEventOut,
     CandidateRiderOut,
@@ -52,27 +50,25 @@ from app.schemas.admin import (
     PartnerListItem,
     ReasonRequest,
     RiderMarkerOut,
-    WithdrawalRequestOut,
-    WithdrawalSummaryOut,
-    WithdrawalDetailOut,
-    BulkWithdrawalApproveRequest,
 )
 from app.schemas.partner import DeliveryIssueOut, RiderDocumentOut
+from app.services import analytics_service
 from app.services import (
     audit_service,
     location_service,
     maps_service,
     order_admin_service,
     presence_service,
-    wallet_service,
     document_service,
     tracking_service,
     verification_service,
-    withdrawal_admin_service,
     partner_admin_service,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+# Soft-deleted partners are hidden everywhere in the admin.
+_NOT_DELETED = RiderProfile.user_id.in_(select(User.id).where(User.deleted_at.is_(None)))
 
 # Permission tiers used across this module.
 _verify = require_admin_permission(AdminRole.partner_verification)
@@ -81,6 +77,8 @@ _ops = require_admin_permission(AdminRole.operations)
 _any_admin = require_admin_permission(
     AdminRole.partner_verification, AdminRole.operations, AdminRole.support
 )
+# Changing a partner's account (profile/bank, suspend) — not the support tier.
+_partner_write = require_admin_permission(AdminRole.partner_verification, AdminRole.operations)
 
 
 # --- Partner verification -------------------------------------------------
@@ -116,8 +114,8 @@ def list_applications(
     _: User = Depends(_verify),
     db: Session = Depends(get_db),
 ) -> Page[PartnerApplicationOut]:
-    base = select(RiderProfile)
-    count_q = select(func.count(RiderProfile.id))
+    base = select(RiderProfile).where(_NOT_DELETED)
+    count_q = select(func.count(RiderProfile.id)).where(_NOT_DELETED)
     if status is not None:
         if status == ApprovalStatus.submitted:
             statuses = [ApprovalStatus.submitted, ApprovalStatus.pending]
@@ -247,6 +245,34 @@ def _issue_out(issue: DeliveryIssue) -> DeliveryIssueOut:
     return DeliveryIssueOut.model_validate(issue)
 
 
+@router.get("/maps/directions", response_model=DirectionsOut)
+async def admin_directions(
+    origin_lat: float = Query(..., ge=-90, le=90),
+    origin_lng: float = Query(..., ge=-180, le=180),
+    dest_lat: float = Query(..., ge=-90, le=90),
+    dest_lng: float = Query(..., ge=-180, le=180),
+    _: User = Depends(_any_admin),
+) -> DirectionsOut:
+    """Google road route for admin maps (same Routes API proxy the app uses)."""
+    result = await maps_service.compute_directions(origin_lat, origin_lng, dest_lat, dest_lng)
+    return DirectionsOut(
+        points=[LatLngOut(**p) for p in result["points"]],
+        distance_meters=result.get("distance_meters"),
+        duration_seconds=result.get("duration_seconds"),
+        source=result.get("source", "straight"),
+    )
+
+
+@router.get("/analytics")
+def dashboard_analytics(
+    days: int = Query(default=14, ge=1, le=90),
+    _: User = Depends(_any_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Trends for the dashboard charts (business-timezone days)."""
+    return analytics_service.analytics(db, days)
+
+
 @router.get("/overview", response_model=OverviewOut)
 def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> OverviewOut:
     # Take force-closed apps offline so the online count reflects reality.
@@ -257,6 +283,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
 
     pending = count(
         select(func.count(RiderProfile.id)).where(
+            _NOT_DELETED,
             RiderProfile.approval_status.in_(
                 [ApprovalStatus.submitted, ApprovalStatus.under_review, ApprovalStatus.pending]
             )
@@ -264,7 +291,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     )
     approved = count(
         select(func.count(RiderProfile.id)).where(
-            RiderProfile.approval_status == ApprovalStatus.approved
+            _NOT_DELETED, RiderProfile.approval_status == ApprovalStatus.approved
         )
     )
     online = count(
@@ -287,6 +314,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     recent_profiles = db.execute(
         select(RiderProfile)
         .where(
+            _NOT_DELETED,
             RiderProfile.approval_status.in_(
                 [ApprovalStatus.submitted, ApprovalStatus.under_review, ApprovalStatus.pending]
             )
@@ -297,7 +325,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     recent_issues = db.execute(
         select(DeliveryIssue).order_by(DeliveryIssue.id.desc()).limit(5)
     ).scalars().all()
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = analytics_service.business_day_start_utc()
     orders_today = count(
         select(func.count(Order.id)).where(Order.created_at >= today_start)
     )
@@ -323,7 +351,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
         if o.status in {OrderStatus.assigned, OrderStatus.out_for_delivery}
     )
     approved_profiles = db.execute(
-        select(RiderProfile).where(RiderProfile.approval_status == ApprovalStatus.approved)
+        select(RiderProfile).where(_NOT_DELETED, RiderProfile.approval_status == ApprovalStatus.approved)
     ).scalars().all()
     leader_items = sorted(
         [_partner_list_item(db, p) for p in approved_profiles],
@@ -380,20 +408,6 @@ def _partner_list_item(db: Session, profile: RiderProfile) -> PartnerListItem:
             Delivery.status == DeliveryStatus.delivered,
         )
     ).scalar_one()
-    week_start = datetime.now(timezone.utc) - timedelta(days=7)
-    week_earnings = db.execute(
-        select(func.coalesce(func.sum(Delivery.earning_cents), 0)).where(
-            Delivery.rider_id == profile.user_id,
-            Delivery.status == DeliveryStatus.delivered,
-            Delivery.delivered_at >= week_start,
-        )
-    ).scalar_one()
-    payout_pending = db.execute(
-        select(func.count(Delivery.id)).where(
-            Delivery.rider_id == profile.user_id,
-            Delivery.payout_status == PayoutStatus.pending,
-        )
-    ).scalar_one() > 0
     active_order = db.execute(
         select(Order.id)
         .join(Delivery, Delivery.order_id == Order.id)
@@ -404,7 +418,6 @@ def _partner_list_item(db: Session, profile: RiderProfile) -> PartnerListItem:
         .order_by(Order.id.desc())
         .limit(1)
     ).scalar_one_or_none()
-    wallet = wallet_service.build_wallet(db, profile.user_id)
     latest = location_service.latest_location(db, profile.user_id)
     return PartnerListItem(
         rider_id=profile.user_id,
@@ -423,9 +436,7 @@ def _partner_list_item(db: Session, profile: RiderProfile) -> PartnerListItem:
         vehicle_model=profile.vehicle_model or profile.vehicle_type.title(),
         vehicle_number=profile.vehicle_number,
         operating_hub=profile.operating_hub,
-        wallet_balance_cents=int(wallet["available_balance_cents"]),
-        week_earnings_cents=int(week_earnings or 0),
-        payout_pending=bool(payout_pending),
+        monthly_salary_cents=profile.monthly_salary_cents,
         active_order_id=active_order,
         last_lat=profile.last_lat,
         last_lng=profile.last_lng,
@@ -447,10 +458,10 @@ def list_partners(
 ) -> Page[PartnerListItem]:
     # Reconcile genuine presence before listing/filtering by online status.
     presence_service.sweep_stale_online(db)
-    stmt = select(RiderProfile).join(User, User.id == RiderProfile.user_id)
+    stmt = select(RiderProfile).join(User, User.id == RiderProfile.user_id).where(User.deleted_at.is_(None))
     count_stmt = select(func.count(RiderProfile.id)).join(
         User, User.id == RiderProfile.user_id
-    )
+    ).where(User.deleted_at.is_(None))
     if status is not None:
         stmt = stmt.where(RiderProfile.approval_status == status)
         count_stmt = count_stmt.where(RiderProfile.approval_status == status)
@@ -477,7 +488,7 @@ def partner_detail(
     rider_id: int, _: User = Depends(_any_admin), db: Session = Depends(get_db)
 ) -> PartnerDetail:
     user = db.get(User, rider_id)
-    if user is None or user.rider_profile is None:
+    if user is None or user.rider_profile is None or user.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Partner not found")
     profile = user.rider_profile
     base = _partner_list_item(db, profile).model_dump()
@@ -502,7 +513,7 @@ def partner_detail(
 
 @router.patch("/partners/{rider_id}", response_model=PartnerDetail)
 def update_partner_profile(
-    rider_id: int, data: PartnerUpdateRequest, admin: User = Depends(_any_admin), db: Session = Depends(get_db),
+    rider_id: int, data: PartnerUpdateRequest, admin: User = Depends(_partner_write), db: Session = Depends(get_db),
 ) -> PartnerDetail:
     partner_admin_service.update_partner(db, rider_id, admin.id, data.model_dump(exclude_unset=True))
     return partner_detail(rider_id, admin, db)
@@ -516,9 +527,43 @@ def add_partner_note(
     return partner_detail(rider_id, admin, db)
 
 
+@router.post("/partners/{rider_id}/login-code", response_model=PartnerLoginCodeOut)
+def create_partner_login_code(
+    rider_id: int, admin: User = Depends(_partner_write), db: Session = Depends(get_db),
+) -> PartnerLoginCodeOut:
+    """Generate a one-time app login code for a partner (no SMS gateway yet).
+
+    Ops read it out / send it on WhatsApp; the partner enters their phone and
+    this code on the app's OTP screen. The code itself is never audited.
+    """
+    from app.config import settings
+    from app.services.auth_service import AuthError, issue_admin_login_code
+
+    user = db.get(User, rider_id)
+    if user is None or user.rider_profile is None:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    if not user.is_active:
+        raise HTTPException(status_code=409, detail="Partner is suspended; reactivate them first")
+    try:
+        code, expires_at = issue_admin_login_code(db, user)
+    except AuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_service.record(
+        db, actor_user_id=admin.id, action="partner_login_code_issued",
+        target_type="partner", target_id=rider_id,
+    )
+    db.commit()
+    return PartnerLoginCodeOut(
+        code=code,
+        phone=user.phone or "",
+        expires_at=expires_at,
+        valid_minutes=settings.admin_login_code_expiry_minutes,
+    )
+
+
 @router.post("/partners/{rider_id}/suspend", response_model=PartnerDetail)
 def suspend_partner(
-    rider_id: int, data: ReasonRequest, admin: User = Depends(_any_admin),
+    rider_id: int, data: ReasonRequest, admin: User = Depends(_partner_write),
     db: Session = Depends(get_db),
 ) -> PartnerDetail:
     user = db.get(User, rider_id)
@@ -528,9 +573,17 @@ def suspend_partner(
     user.suspended_reason = data.reason.strip()
     if user.rider_profile:
         user.rider_profile.is_online = False
+    # Hand back anything not yet picked up so customers are not left waiting
+    # on a partner who can no longer log in.
+    released = partner_admin_service.release_unpicked_work(db, rider_id)
+    # Sign the partner out of the app on every device.
+    from app.services import session_service
+
+    session_service.revoke_all_for_user(db, rider_id, reason="suspended")
     audit_service.record(
         db, actor_user_id=admin.id, action="partner_suspended",
         target_type="partner", target_id=rider_id, reason=data.reason.strip(),
+        detail=f"released_orders={released}" if released else None,
     )
     db.commit()
     return partner_detail(rider_id, admin, db)
@@ -538,7 +591,7 @@ def suspend_partner(
 
 @router.post("/partners/{rider_id}/reactivate", response_model=PartnerDetail)
 def reactivate_partner(
-    rider_id: int, data: ReasonRequest, admin: User = Depends(_any_admin),
+    rider_id: int, data: ReasonRequest, admin: User = Depends(_partner_write),
     db: Session = Depends(get_db),
 ) -> PartnerDetail:
     user = db.get(User, rider_id)
@@ -581,6 +634,7 @@ def _order_summary(db: Session, order: Order) -> OrderSummaryOut:
 def list_orders(
     q: str | None = Query(default=None, description="order id or external order id (ORD-…)"),
     status: OrderStatus | None = None,
+    fulfillment: str | None = Query(default=None, pattern="^(internal|external)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     _: User = Depends(_any_admin),
@@ -591,6 +645,9 @@ def list_orders(
     if status is not None:
         stmt = stmt.where(Order.status == status)
         count_stmt = count_stmt.where(Order.status == status)
+    if fulfillment is not None:
+        stmt = stmt.where(Order.fulfillment_type == fulfillment)
+        count_stmt = count_stmt.where(Order.fulfillment_type == fulfillment)
     term = (q or "").strip()
     if term:
         ref_match = Order.external_order_ref.ilike(f"%{term}%")
@@ -658,7 +715,13 @@ def assign_order(
         if not data.provider:
             raise HTTPException(status_code=400, detail="provider is required")
         order = order_admin_service.assign_external(
-            db, order, admin, data.provider, data.reference, data.note
+            db,
+            order,
+            admin,
+            data.provider,
+            data.reference,
+            data.note,
+            rider=data.model_dump(include=set(order_admin_service.EXTERNAL_RIDER_FIELDS)),
         )
     return _order_detail_out(db, order)
 
@@ -813,42 +876,3 @@ def order_tracking(
         raise HTTPException(status_code=403, detail="Not authorized")
     return tracking_service.build_snapshot(db, order)
 
-# --- Withdrawal requests --------------------------------------------------
-
-@router.get("/withdrawals/summary", response_model=WithdrawalSummaryOut)
-def withdrawals_summary(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> WithdrawalSummaryOut:
-    return WithdrawalSummaryOut.model_validate(withdrawal_admin_service.summary(db))
-
-
-@router.get("/withdrawals", response_model=Page[WithdrawalRequestOut])
-def list_withdrawals(
-    status: str | None = Query(default=None, description="all|pending_review|approved|rejected"),
-    q: str | None = None,
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
-    _: User = Depends(_any_admin),
-    db: Session = Depends(get_db),
-) -> Page[WithdrawalRequestOut]:
-    items, total = withdrawal_admin_service.list_requests(db, status=status, q=q, limit=limit, offset=offset)
-    return Page(items=[WithdrawalRequestOut.model_validate(i) for i in items], total=total, limit=limit, offset=offset)
-
-
-
-
-@router.get("/withdrawals/{txn_id}", response_model=WithdrawalDetailOut)
-def withdrawal_detail(txn_id: int, _: User = Depends(_any_admin), db: Session = Depends(get_db)) -> WithdrawalDetailOut:
-    return WithdrawalDetailOut.model_validate(withdrawal_admin_service.get_detail(db, txn_id))
-
-@router.post("/withdrawals/{txn_id}/approve", response_model=WithdrawalRequestOut)
-def approve_withdrawal(txn_id: int, admin: User = Depends(_any_admin), db: Session = Depends(get_db)) -> WithdrawalRequestOut:
-    return WithdrawalRequestOut.model_validate(withdrawal_admin_service.approve(db, txn_id, admin.id))
-
-
-@router.post("/withdrawals/{txn_id}/reject", response_model=WithdrawalRequestOut)
-def reject_withdrawal(txn_id: int, data: ReasonRequest, admin: User = Depends(_any_admin), db: Session = Depends(get_db)) -> WithdrawalRequestOut:
-    return WithdrawalRequestOut.model_validate(withdrawal_admin_service.reject(db, txn_id, admin.id, data.reason))
-
-
-@router.post("/withdrawals/bulk-approve")
-def bulk_approve_withdrawals(data: BulkWithdrawalApproveRequest, admin: User = Depends(_any_admin), db: Session = Depends(get_db)):
-    return withdrawal_admin_service.bulk_approve(db, data.ids, admin.id)

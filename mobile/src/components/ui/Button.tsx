@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { ActivityIndicator, StyleSheet, ViewStyle } from 'react-native';
-import { colors, radius, shadow, spacing, typography } from '@/theme';
+import { colors, radius, shadow, spacing } from '@/theme';
 import { Text } from './Text';
 import { PressableScale } from './PressableScale';
 

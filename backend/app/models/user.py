@@ -33,6 +33,9 @@ class User(Base, TimestampMixin):
     )
     # Reason captured when an account is suspended (admin action; audited).
     suspended_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Set when an admin deletes the account (soft delete: history is kept,
+    # phone/email are released, the account can never sign in again).
+    deleted_at: Mapped[datetime | None] = mapped_column(nullable=True, index=True)
 
     rider_profile: Mapped["RiderProfile | None"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
@@ -99,6 +102,12 @@ class RiderProfile(Base, TimestampMixin):
     app_language: Mapped[str | None] = mapped_column(String(64), nullable=True)
     documents_valid_until: Mapped[str | None] = mapped_column(String(16), nullable=True)
     contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Shift-slot window (e.g. "2026-11-26:3") the scheduler last auto-switched
+    # this rider online for. Ensures auto-online happens once per window, so a
+    # rider who deliberately goes offline mid-slot is not forced back online.
+    shift_auto_online_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Partners are salaried: fixed monthly pay set by ops (None = not set yet).
+    monthly_salary_cents: Mapped[int | None] = mapped_column(nullable=True)
 
     user: Mapped[User] = relationship(back_populates="rider_profile")
 

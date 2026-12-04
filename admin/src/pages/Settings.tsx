@@ -1,24 +1,53 @@
+import { parseApiDate } from '@/lib/time';
 import { useState } from 'react';
 import { api } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useAsync } from '@/hooks/useAsync';
-import { Page } from '@/components/Layout';
-import { AsyncView } from '@/ui/kit';
+import { AsyncView, Avatar, Card, PageHeader, Pill, Segmented } from '@/ui/kit';
+import { AdminUsers } from '@/components/AdminUsers';
 import type { PartnerApiKey, PartnerApiKeySecret } from '@/api/types';
+
+type Tab = 'team' | 'api' | 'account';
 
 export function Settings() {
   const { me } = useAuth();
+  const isSuper = me?.admin_role === 'super_admin';
+  const [tab, setTab] = useState<Tab>(isSuper ? 'team' : 'account');
   return (
-    <Page title="Settings">
-      {me?.admin_role === 'super_admin'
-        ? <ApiKeys />
-        : <div className="card muted">Only a super admin can manage partner API keys.</div>}
-    </Page>
+    <div className="content">
+      <PageHeader title="Settings" subtitle="Admin team, partner integrations and your account" />
+      <Segmented<Tab>
+        value={tab}
+        onChange={setTab}
+        options={[
+          ...(isSuper ? [{ value: 'team' as Tab, label: 'Admin team' }, { value: 'api' as Tab, label: 'Partner API keys' }] : []),
+          { value: 'account', label: 'My account' },
+        ]}
+      />
+      {tab === 'team' && isSuper && <AdminUsers />}
+      {tab === 'api' && isSuper && <ApiKeys />}
+      {tab === 'account' && (
+        <Card title="My account">
+          <div className="cell-user" style={{ marginBottom: 14 }}>
+            <Avatar name={me?.full_name ?? 'Admin'} size={52} />
+            <div>
+              <div className="cell-primary" style={{ fontSize: 16 }}>{me?.full_name}</div>
+              <div className="muted">{me?.email}</div>
+            </div>
+          </div>
+          <div className="kv-grid">
+            <div><span>Role</span><b style={{ textTransform: 'capitalize' }}>{(me?.admin_role ?? '').replace(/_/g, ' ')}</b></div>
+            <div><span>Access</span><b>{isSuper ? 'Everything, including team and API keys' : 'As granted by your role'}</b></div>
+          </div>
+          {!isSuper && <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Ask a super admin to change your role or reset your password.</p>}
+        </Card>
+      )}
+    </div>
   );
 }
 
 function fmt(ts: string | null) {
-  return ts ? new Date(ts).toLocaleString() : '—';
+  return ts ? parseApiDate(ts).toLocaleString() : '—';
 }
 
 function ApiKeys() {
@@ -49,7 +78,7 @@ function ApiKeys() {
   return (
     <div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Partner API keys</h3>
+        <h3 style={{ marginTop: 0 }}>Issue a partner API key</h3>
         <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
           External partners send this key as the <code>X-API-Key</code> header to create orders
           (<code>POST /api/v1/partner/orders</code>) and track them (<code>POST /api/v1/partner/tracking</code>).
@@ -65,7 +94,7 @@ function ApiKeys() {
       </div>
 
       {revealed && <RevealedKey secret={revealed} onDone={() => setRevealed(null)} />}
-      {err && <div className="card" style={{ background: '#fee2e2', marginBottom: 12 }}>{err}</div>}
+      {err && <div className="alert alert-red" style={{ marginBottom: 12 }}>{err}</div>}
 
       <AsyncView data={data} loading={loading} error={error} onRetry={reload} stale={stale} isEmpty={(d) => d.length === 0} emptyTitle="No API keys yet. Generate one above to give a partner access.">
         {(keys) => (
@@ -79,8 +108,8 @@ function ApiKeys() {
                     <td><code>{k.key_prefix}…</code></td>
                     <td>
                       {k.is_active
-                        ? <span className="badge" style={{ background: '#dcfce7', color: '#15803d' }}>Active</span>
-                        : <span className="badge" style={{ background: '#f3f4f6', color: '#6b7280' }}>Revoked</span>}
+                        ? <Pill tone="green" dot>Active</Pill>
+                        : <Pill tone="grey" dot>Revoked</Pill>}
                     </td>
                     <td className="muted">{fmt(k.created_at)}</td>
                     <td className="muted">{fmt(k.last_used_at)}</td>
@@ -88,7 +117,7 @@ function ApiKeys() {
                       {k.is_active && (
                         <>
                           <button className="btn secondary sm" disabled={busy} onClick={() => rotate(k)}>Rotate</button>{' '}
-                          <button className="btn danger sm" disabled={busy} onClick={() => revoke(k)}>Revoke</button>
+                          <button className="btn outline-danger sm" disabled={busy} onClick={() => revoke(k)}>Revoke</button>
                         </>
                       )}
                     </td>
@@ -109,7 +138,7 @@ function RevealedKey({ secret, onDone }: { secret: PartnerApiKeySecret; onDone: 
     try { await navigator.clipboard.writeText(secret.api_key); setCopied(true); } catch { setCopied(false); }
   };
   return (
-    <div className="card" style={{ background: '#fef9c3', border: '1px solid #fde68a', marginBottom: 16 }}>
+    <div className="alert alert-amber" style={{ marginBottom: 16, flexDirection: 'column' }}>
       <strong>New key for {secret.name}</strong>
       <p style={{ fontSize: 13, margin: '6px 0' }}>
         Copy it now and share it with the partner privately. You won't be able to see it again.

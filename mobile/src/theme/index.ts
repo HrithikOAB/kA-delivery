@@ -1,10 +1,10 @@
+import { colors } from './colors';
 export { colors } from './colors';
 export { spacing } from './spacing';
 export { radius } from './radius';
 export { shadow, shadowMd, shadowLg } from './shadows';
 export { typography, fontFamily } from './typography';
 export { authThemes, type AuthTheme } from './auth';
-import { colors } from './colors';
 export const orderStatusMeta: Record<string, { label: string; color: string }> = {
   placed: { label: 'Placed', color: colors.textMuted },
   accepted: { label: 'Accepted', color: colors.primary },

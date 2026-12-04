@@ -47,7 +47,7 @@ export function useRiderLocationBroadcast(active: boolean) {
       inFlightRef.current = true;
       try {
         const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
+          accuracy: Location.Accuracy.BestForNavigation,
         });
         if (cancelled) return;
         await postFix(pos);
@@ -79,7 +79,6 @@ export function useRiderLocationBroadcast(active: boolean) {
       void start();
     } else {
       stop();
-      setStatus('idle');
     }
 
     return () => {
@@ -88,5 +87,5 @@ export function useRiderLocationBroadcast(active: boolean) {
     };
   }, [active]);
 
-  return { status, lastError };
+  return { status: active ? status : ('idle' as LocationStatus), lastError: active ? lastError : null };
 }

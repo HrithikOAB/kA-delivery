@@ -8,13 +8,13 @@ export function PressableScale({
   children, style, onPress, haptic = true, scale = 0.97, ...props
 }: PressableProps & { haptic?: boolean; scale?: number; style?: StyleProp<ViewStyle> }) {
   const s = useSharedValue(1);
-  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
+  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: s.get() }] }));
 
   return (
     <AnimatedPressable
       style={[animStyle, style]}
-      onPressIn={() => { s.value = withSpring(scale, { damping: 15 }); }}
-      onPressOut={() => { s.value = withSpring(1, { damping: 15 }); }}
+      onPressIn={() => { s.set(withSpring(scale, { damping: 15 })); }}
+      onPressOut={() => { s.set(withSpring(1, { damping: 15 })); }}
       onPress={(e) => { if (haptic) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); onPress?.(e); }}
       {...props}
     >

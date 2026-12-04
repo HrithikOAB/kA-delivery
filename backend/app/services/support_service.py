@@ -9,24 +9,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models.base import utcnow
 from app.models.support_faq import SupportFaq
 from app.models.support_ticket import SupportTicket
 from app.models.user import User
 
-SOS_HOTLINE = "+9118005550199"
-AGENT_WAIT_MINUTES = 2
 
 CATEGORIES = [
     {
-        "key": "payout",
-        "label": "Payout & Incentives",
+        "key": "salary",
+        "label": "Salary & Shifts",
         "icon": "wallet",
         "topics": [
-            {"key": "incorrect_weekly_payout", "label": "Incorrect weekly payout calculation"},
-            {"key": "surge_adjustment", "label": "Surge multiplier adjustment"},
-            {"key": "incentive_dispute", "label": "Incentive bonus dispute"},
-            {"key": "payout_delay", "label": "Delayed payout to bank account"},
+            {"key": "salary_not_received", "label": "Salary not received"},
+            {"key": "salary_amount", "label": "Question about my salary invoice"},
+            {"key": "shift_change", "label": "Change my working slots"},
+            {"key": "bank_details", "label": "Update bank / UPI details"},
         ],
     },
     {
@@ -90,12 +87,10 @@ def build_help_page(db: Session, user: User) -> dict:
 
     active_count = len(tickets)
     return {
-        "sos_hotline": SOS_HOTLINE,
-        "agent_desk": {
-            "is_live": True,
-            "agent_name": "Priya Sharma",
-            "avg_wait_minutes": AGENT_WAIT_MINUTES,
-        },
+        # Real operations phone from config (empty hides the call button).
+        "sos_hotline": settings.support_phone.strip(),
+        # No live chat desk exists; tickets go to the admin panel.
+        "agent_desk": {"is_live": False, "agent_name": "", "avg_wait_minutes": 0},
         "categories": CATEGORIES,
         "faqs": [
             {"id": f.id, "category": f.category, "question": f.question, "answer": f.answer}
@@ -190,9 +185,9 @@ def seed_faqs(db: Session) -> None:
     if db.execute(select(SupportFaq).limit(1)).scalar_one_or_none():
         return
     entries = [
-        ("payout", "When are weekly earnings deposited to my bank account?", "Weekly payouts are processed every Monday and typically arrive within 1–2 business days to your linked bank account.", 1),
+        ("salary", "When is my salary paid?", "Your operations team generates a salary invoice each month. Once it is approved you can see it under Salary, and it shows as Paid with the bank reference after payment.", 1),
         ("delivery", "What should I do if the customer is not answering the phone or door?", "Call the customer twice through the app. Wait 5 minutes, then use Report an Issue on the active delivery screen to notify operations.", 2),
-        ("payout", "How do surge multiplier bonuses get calculated?", "Surge bonuses apply to deliveries completed in high-demand zones during peak hours. The multiplier is shown on the offer card before you accept.", 3),
+        ("salary", "How are my working hours decided?", "Your operations team assigns your working slots. You go online automatically when a slot starts and offline when it ends.", 3),
         ("account", "How can I update my vehicle registration or driving license?", "Go to Profile → Documents & Licenses and upload clear photos of your updated documents for verification.", 4),
     ]
     for cat, q, a, order in entries:

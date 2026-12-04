@@ -4,7 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { Text } from '@/components/ui/Text';
-import { feedbackStyles, type FeedbackSeverity } from '@/theme/feedback';
+import { type FeedbackSeverity } from '@/theme/feedback';
 import { colors, radius, spacing } from '@/theme';
 
 export type AppNotification = {
