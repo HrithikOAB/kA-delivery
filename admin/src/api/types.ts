@@ -536,3 +536,34 @@ export interface PartnerCreatePayload {
   monthly_salary_cents?: number | null;
   approve: boolean;
 }
+
+// --- Dashboard analytics ----------------------------------------------------
+export interface AnalyticsTotals {
+  orders: number;
+  delivered: number;
+  cancelled: number;
+  gmv_cents: number;
+  avg_order_cents: number;
+  completion_rate: number | null;
+  avg_delivery_minutes?: number | null;
+}
+
+export interface Analytics {
+  days: number;
+  timezone: string;
+  totals: AnalyticsTotals;
+  previous: AnalyticsTotals;
+  series: {
+    date: string;
+    orders: number;
+    delivered: number;
+    cancelled: number;
+    gmv_cents: number;
+    avg_delivery_minutes: number | null;
+  }[];
+  hourly: number[];
+  status_mix: { status: string; count: number }[];
+  fulfillment: { type: string; count: number }[];
+  top_partners: { rider_id: number; full_name: string; deliveries: number }[];
+  top_messes: { mess_id: number; name: string; orders: number }[];
+}

@@ -18,7 +18,6 @@ from app.models.rider_document import RiderDocument
 from app.models.user import RiderProfile, User
 from app.models.delivery import Delivery, DeliveryBatch
 from app.models.delivery_issue import DeliveryIssue
-from datetime import datetime, timezone
 
 from app.models.enums import (
     ACTIVE_ORDER_STATUSES,
@@ -53,6 +52,7 @@ from app.schemas.admin import (
     RiderMarkerOut,
 )
 from app.schemas.partner import DeliveryIssueOut, RiderDocumentOut
+from app.services import analytics_service
 from app.services import (
     audit_service,
     location_service,
@@ -263,6 +263,16 @@ async def admin_directions(
     )
 
 
+@router.get("/analytics")
+def dashboard_analytics(
+    days: int = Query(default=14, ge=1, le=90),
+    _: User = Depends(_any_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Trends for the dashboard charts (business-timezone days)."""
+    return analytics_service.analytics(db, days)
+
+
 @router.get("/overview", response_model=OverviewOut)
 def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> OverviewOut:
     # Take force-closed apps offline so the online count reflects reality.
@@ -315,7 +325,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     recent_issues = db.execute(
         select(DeliveryIssue).order_by(DeliveryIssue.id.desc()).limit(5)
     ).scalars().all()
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = analytics_service.business_day_start_utc()
     orders_today = count(
         select(func.count(Order.id)).where(Order.created_at >= today_start)
     )
@@ -624,6 +634,7 @@ def _order_summary(db: Session, order: Order) -> OrderSummaryOut:
 def list_orders(
     q: str | None = Query(default=None, description="order id or external order id (ORD-…)"),
     status: OrderStatus | None = None,
+    fulfillment: str | None = Query(default=None, pattern="^(internal|external)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     _: User = Depends(_any_admin),
@@ -634,6 +645,9 @@ def list_orders(
     if status is not None:
         stmt = stmt.where(Order.status == status)
         count_stmt = count_stmt.where(Order.status == status)
+    if fulfillment is not None:
+        stmt = stmt.where(Order.fulfillment_type == fulfillment)
+        count_stmt = count_stmt.where(Order.fulfillment_type == fulfillment)
     term = (q or "").strip()
     if term:
         ref_match = Order.external_order_ref.ilike(f"%{term}%")

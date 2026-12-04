@@ -2,6 +2,7 @@
 import { config } from '@/config';
 import type {
   ActiveDelivery,
+  Analytics,
   AdminRoleName,
   AdminUser,
   Fleet,
@@ -150,8 +151,9 @@ export const api = {
     request<PartnerDetail>(`/admin/partners/${riderId}/reactivate`, { method: 'POST', body: { reason } }),
 
   // Orders & issues
-  orders: (params: { q?: string; status?: string } = {}) =>
-    request<Page<OrderSummary>>(`/admin/orders${qs({ ...params, limit: 200 })}`),
+  orders: (params: { q?: string; status?: string; fulfillment?: string; limit?: number; offset?: number } = {}) =>
+    request<Page<OrderSummary>>(`/admin/orders${qs({ limit: 200, ...params })}`),
+  analytics: (days = 14) => request<Analytics>(`/admin/analytics${qs({ days })}`),
   order: (orderId: number) => request<OrderDetail>(`/admin/orders/${orderId}`),
   orderCandidates: (orderId: number) =>
     request<CandidateRider[]>(`/admin/orders/${orderId}/candidate-riders`),

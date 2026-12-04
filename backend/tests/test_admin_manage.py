@@ -144,3 +144,26 @@ def test_missing_drop_coordinates_are_geocoded_once(client, monkeypatch):
         order_hydration_service.hydrate_from_external(db, order)  # same address again
         db.commit()
     assert len(calls) == 1
+
+
+def test_dashboard_analytics_and_order_filters(client):
+    from app.config import settings
+
+    settings.integration_api_key = KEY
+    try:
+        h = _auth(_admin(client))
+        ref = register_external_order()
+        client.post("/api/v1/partner/orders", json={"order_id": ref}, headers={"X-API-Key": KEY})
+        r = client.get("/api/v1/admin/analytics?days=7", headers=h)
+        assert r.status_code == 200, r.text
+        a = r.json()
+        assert a["days"] == 7 and len(a["series"]) == 7 and len(a["hourly"]) == 24
+        assert a["totals"]["orders"] >= 1
+        assert sum(day["orders"] for day in a["series"]) == a["totals"]["orders"]
+        assert sum(a["hourly"]) == a["totals"]["orders"]
+        assert client.get("/api/v1/admin/analytics?days=0", headers=h).status_code == 422
+        internal = client.get("/api/v1/admin/orders?fulfillment=internal", headers=h).json()
+        assert all(o["fulfillment_type"] == "internal" for o in internal["items"])
+        assert client.get("/api/v1/admin/orders?fulfillment=bogus", headers=h).status_code == 422
+    finally:
+        settings.integration_api_key = ""
