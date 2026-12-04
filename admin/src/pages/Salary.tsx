@@ -7,7 +7,7 @@ import { Page } from '@/components/Layout';
 import { useAsync } from '@/hooks/useAsync';
 import { parseApiDate } from '@/lib/time';
 import { money } from '@/theme';
-import { AsyncView } from '@/ui/kit';
+import { Alert, AsyncView, Avatar, PageHeader, Segmented, StatCard } from '@/ui/kit';
 import type { SalaryGenerateResult, SalaryInvoice, SalaryStatus } from '@/api/types';
 
 const CAN_EDIT = ['super_admin', 'operations'];
@@ -25,7 +25,7 @@ function thisMonth() {
 
 function StatusBadge({ status }: { status: SalaryStatus }) {
   const s = STATUS_STYLE[status];
-  return <span className="badge" style={{ background: s.bg, color: s.fg }}>{s.label}</span>;
+  return <span className="pill" style={{ background: s.bg, color: s.fg }}><i style={{ background: s.fg, width: 6, height: 6, borderRadius: '50%' }} />{s.label}</span>;
 }
 
 function fmtDate(iso: string | null) {
@@ -63,80 +63,86 @@ export function Salary() {
 
   const totals = data?.totals ?? {};
 
-  return (
-    <Page title="Salary">
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="row" style={{ alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="sal-month">Month</label>
-            <input id="sal-month" type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="sal-status">Status</label>
-            <select id="sal-status" value={status} onChange={(e) => setStatus(e.target.value as SalaryStatus | '')}>
-              <option value="">All</option>
-              {(Object.keys(STATUS_STYLE) as SalaryStatus[]).map((s) => <option key={s} value={s}>{STATUS_STYLE[s].label}</option>)}
-            </select>
-          </div>
-          <div style={{ flex: 1 }} />
-          {canEdit && (
-            <>
-              <button className="btn secondary" disabled={busy} onClick={approveAllDrafts}>Approve all drafts</button>
-              <button className="btn" disabled={busy} onClick={generate}>{busy ? 'Working…' : 'Generate invoices for month'}</button>
-            </>
-          )}
-        </div>
-        <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-          Generating creates a <strong>draft</strong> for every approved partner with a monthly salary set. Adjust drafts if needed, then
-          approve — partners see approved and paid invoices in the app.
-        </p>
-      </div>
+  const allCount = (['draft', 'approved', 'paid'] as SalaryStatus[]).reduce((n, k) => n + (totals[k]?.count ?? 0), 0);
+  const monthLabel = new Date(`${period}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
-      {err && <div className="card" style={{ background: '#fee2e2', marginBottom: 12 }}>{err}</div>}
+  return (
+    <div className="content">
+      <PageHeader
+        title="Salary"
+        subtitle={`Monthly salary invoices · ${monthLabel}`}
+        actions={canEdit && (
+          <>
+            <button className="btn secondary" disabled={busy || !(totals.draft?.count)} onClick={approveAllDrafts}>Approve all drafts</button>
+            <button className="btn" disabled={busy} onClick={generate}>{busy ? 'Working…' : 'Generate invoices'}</button>
+          </>
+        )}
+      />
+
+      {err && <Alert tone="red" onClose={() => setErr(null)}>{err}</Alert>}
       {result && (
-        <div className="card" style={{ background: '#f0fdf4', marginBottom: 12, fontSize: 13 }}>
+        <Alert tone="green" onClose={() => setResult(null)}>
           Created {result.created.length} invoice(s).
           {result.skipped.length > 0 && (
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               {result.skipped.map((s) => <li key={s.rider_id}>{s.name}: {s.reason}</li>)}
             </ul>
           )}
-        </div>
+        </Alert>
       )}
 
-      <div className="row" style={{ gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-        {(['draft', 'approved', 'paid'] as SalaryStatus[]).map((s) => (
-          <div key={s} className="card" style={{ flex: 1, minWidth: 160 }}>
-            <div className="muted" style={{ fontSize: 12 }}>{STATUS_STYLE[s].label}</div>
-            <div style={{ fontSize: 22, fontWeight: 800 }}>{money(totals[s]?.net_cents ?? 0)}</div>
-            <div className="muted" style={{ fontSize: 12 }}>{totals[s]?.count ?? 0} invoice(s)</div>
-          </div>
-        ))}
+      <div className="stat-grid">
+        <StatCard label="Draft" value={money(totals.draft?.net_cents ?? 0)} sub={`${totals.draft?.count ?? 0} to review`} tone="grey" active={status === 'draft'} onClick={() => setStatus(status === 'draft' ? '' : 'draft')} />
+        <StatCard label="Approved" value={money(totals.approved?.net_cents ?? 0)} sub={`${totals.approved?.count ?? 0} awaiting payment`} tone="blue" active={status === 'approved'} onClick={() => setStatus(status === 'approved' ? '' : 'approved')} />
+        <StatCard label="Paid" value={money(totals.paid?.net_cents ?? 0)} sub={`${totals.paid?.count ?? 0} settled`} tone="green" active={status === 'paid'} onClick={() => setStatus(status === 'paid' ? '' : 'paid')} />
+        <StatCard
+          label="Payout progress"
+          value={`${allCount ? Math.round(((totals.paid?.count ?? 0) / allCount) * 100) : 0}%`}
+          sub={`${totals.paid?.count ?? 0} of ${allCount} paid`}
+          tone="purple"
+        >
+          <div className="progress"><div style={{ width: `${allCount ? ((totals.paid?.count ?? 0) / allCount) * 100 : 0}%` }} /></div>
+        </StatCard>
       </div>
 
-      <AsyncView data={data} loading={loading} error={error} onRetry={reload} stale={stale} isEmpty={(d) => d.items.length === 0}
-        emptyTitle="No invoices for this month yet.">
-        {(d) => (
-          <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
-            <table>
-              <thead><tr><th>Invoice</th><th>Partner</th><th>Deliveries</th><th style={{ textAlign: 'right' }}>Net pay</th><th>Status</th><th /></tr></thead>
-              <tbody>
-                {d.items.map((i) => (
-                  <tr key={i.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/salary/${i.id}`)}>
-                    <td><strong>{i.invoice_number}</strong><div className="muted" style={{ fontSize: 12 }}>{i.period_label}</div></td>
-                    <td>{i.rider_name}<div className="muted" style={{ fontSize: 12 }}>{i.partner_code ?? ''}</div></td>
-                    <td>{i.deliveries_count} <span className="muted">· {i.days_active} days</span></td>
-                    <td style={{ textAlign: 'right' }}><strong>{money(i.net_cents)}</strong></td>
-                    <td><StatusBadge status={i.status} /></td>
-                    <td style={{ textAlign: 'right' }}><button className="btn secondary sm">Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </AsyncView>
-    </Page>
+      <div className="panel">
+        <div className="toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border-light)' }}>
+          <input className="input" style={{ width: 180 }} type="month" aria-label="Month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
+          <Segmented<SalaryStatus | ''>
+            value={status}
+            onChange={setStatus}
+            options={[{ value: '', label: 'All' }, ...(Object.keys(STATUS_STYLE) as SalaryStatus[]).map((k) => ({ value: k, label: STATUS_STYLE[k].label }))]}
+          />
+          <div className="toolbar-spacer" />
+          <span className="muted" style={{ fontSize: 12.5, maxWidth: 420 }}>
+            Generate creates a <b>draft</b> for each approved partner with a salary. Approve to show it in the partner app.
+          </span>
+        </div>
+        <AsyncView data={data} loading={loading} error={error} onRetry={reload} stale={stale} isEmpty={(d) => d.items.length === 0}
+          emptyTitle={`No invoices for ${monthLabel} yet${canEdit ? ' — use “Generate invoices”.' : '.'}`}>
+          {(d) => (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Invoice</th><th>Partner</th><th className="num">Deliveries</th><th className="num">Days active</th><th className="num">Net pay</th><th>Status</th><th /></tr></thead>
+                <tbody>
+                  {d.items.map((i) => (
+                    <tr key={i.id} className="clickable" onClick={() => navigate(`/salary/${i.id}`)}>
+                      <td><span className="order-id">{i.invoice_number}</span><div className="cell-muted">{i.period_label}</div></td>
+                      <td><div className="cell-user"><Avatar name={i.rider_name} size={30} /><div><div className="cell-primary">{i.rider_name}</div><div className="cell-muted">{i.partner_code ?? ''}</div></div></div></td>
+                      <td className="num">{i.deliveries_count}</td>
+                      <td className="num">{i.days_active}</td>
+                      <td className="num"><b>{money(i.net_cents)}</b></td>
+                      <td><StatusBadge status={i.status} /></td>
+                      <td className="t-actions"><button className="btn secondary sm" type="button">Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </AsyncView>
+      </div>
+    </div>
   );
 }
 

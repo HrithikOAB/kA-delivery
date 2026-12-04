@@ -1204,3 +1204,63 @@ button.fleet-stat:hover { border-color: var(--tone); }
 @media (max-width: 720px) {
   .stat-grid > .stat-card:has(.pipeline) { grid-column: span 2; }
 }
+
+/* --- Verification drawer -------------------------------------------------------- */
+.drawer-backdrop { justify-content: flex-end; align-items: stretch; padding: 0; }
+.modal.drawer { max-width: 560px; height: 100vh; max-height: 100vh; border-radius: 18px 0 0 18px; display: flex; flex-direction: column; gap: 4px; animation: slide-in .2s ease-out; }
+@keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.drawer h4 { margin: 14px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.drawer-head { display: flex; gap: 12px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border-light); margin-bottom: 10px; }
+.drawer-head h3 { margin-bottom: 4px !important; }
+.drawer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-light); }
+.doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.doc-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 10px; border: 1px solid var(--border); border-radius: 12px; text-align: center; color: var(--text); text-decoration: none !important; transition: border-color .15s, box-shadow .15s; }
+.doc-tile:hover { border-color: var(--purple); box-shadow: 0 0 0 3px var(--purple-soft); }
+.doc-icon { font-size: 22px; }
+@media (max-width: 720px) {
+  .drawer-backdrop { align-items: flex-end; }
+  .modal.drawer { height: auto; max-height: 92vh; border-radius: 18px 18px 0 0; }
+}
+
+/* --- Shift slot timeline ------------------------------------------------------- */
+.slot-timeline { position: relative; padding-top: 22px; display: flex; flex-direction: column; gap: 10px; }
+.slot-hours { position: absolute; top: 0; left: 110px; right: 0; height: 18px; }
+.slot-hours span { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
+.slot-lane { display: flex; align-items: center; gap: 10px; }
+.slot-lane-label { width: 100px; flex-shrink: 0; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-track { position: relative; flex: 1; height: 30px; background: repeating-linear-gradient(90deg, var(--bg) 0 calc(12.5% - 1px), var(--border-light) calc(12.5% - 1px) 12.5%); border-radius: 8px; }
+.slot-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; color: #fff; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; box-shadow: 0 2px 6px rgba(15,23,42,.15); }
+.slot-now { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--danger); border-radius: 2px; }
+.slot-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
+@media (max-width: 720px) {
+  .slot-hours { left: 76px; }
+  .slot-lane-label { width: 66px; font-size: 12px; }
+  .slot-bar span { display: none; }
+}
+
+/* --- Settings ---------------------------------------------------------------------- */
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.kv-grid > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; font-size: 13.5px; }
+.kv-grid span { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.login-brand-sm { display: none; }
+@media (max-width: 720px) { .login-brand-sm { display: flex; } }
+
+/* Keep wide partner-profile parts inside the screen on phones. */
+.pp-tabs-bar { overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+.pp-tabs-bar::-webkit-scrollbar { display: none; }
+.pp-tab { flex-shrink: 0; white-space: nowrap; }
+.pp-section-card:has(table), .pp-main .card:has(table) { overflow-x: auto; }
+.pp-main, .pp-sidebar, .pp-layout > * { min-width: 0; }
+
+/* --- Order detail ------------------------------------------------------------- */
+.order-sub { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.od-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.od-stop { border-left: 4px solid var(--amber); }
+.od-stop.od-drop { border-left-color: var(--mint); }
+.content h4 { margin: 4px 0 0; font-size: 14px; font-weight: 800; }
+@media (max-width: 720px) { .od-grid { grid-template-columns: 1fr; } }
+
+/* Order detail items table: never wider than the card */
+.od-items{overflow-x:auto}
+.od-items table{min-width:0;width:100%}
+.od-items td,.od-items th{white-space:normal}

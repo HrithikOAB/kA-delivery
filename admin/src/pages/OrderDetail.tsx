@@ -6,7 +6,7 @@ import { Page } from '@/components/Layout';
 import { MapView, type MapMarker } from '@/components/MapView';
 import { fetchMultiStopRoute, type MultiStopRoute, type Stop } from '@/lib/directions';
 import { money } from '@/theme';
-import { ReasonModal } from '@/ui/kit';
+import { Loading, OrderStatusPill, Pill, ReasonModal } from '@/ui/kit';
 import type { CandidateRider, ExternalProvider, OrderDetail } from '@/api/types';
 
 export function OrderDetailPage() {
@@ -105,6 +105,14 @@ export function OrderDetailPage() {
   return (
     <Page
       title={o ? (o.external_order_ref ?? `Order #${o.order_id}`) : 'Order'}
+      subtitle={o ? (
+        <span className="order-sub">
+          <OrderStatusPill status={o.status} />
+          {o.delivery_status && <Pill tone="grey">Delivery: {o.delivery_status.replace(/_/g, ' ')}</Pill>}
+          {o.external_order_status && <Pill tone="blue">Partner: {o.external_order_status.toLowerCase()}</Pill>}
+          <span>{o.placed_at ? `Placed ${new Date(o.placed_at).toLocaleString('en-IN')} · ` : ''}Received {parseApiDate(o.created_at).toLocaleString('en-IN')}</span>
+        </span>
+      ) : undefined}
       action={actions}
     >
       {modal === 'cancel' && o && (
@@ -128,24 +136,14 @@ export function OrderDetailPage() {
           onClose={() => setModal(null)}
         />
       )}
-      {err && <div className="card" style={{ background: '#fee2e2', marginBottom: 12 }}>{err}</div>}
-      {!o ? <p>Loading…</p> : (
+      {err && <div className="alert alert-red">{err}</div>}
+      {!o ? <Loading label="Loading order…" /> : (
         <>
           {o.external_error && (
-            <div className="card" style={{ background: '#fef3c7', marginBottom: 12, fontSize: 13 }}>
+            <div className="alert alert-amber">
               Could not load order details from the external order API: {o.external_error}. Showing what is stored locally.
             </div>
           )}
-          <div className="pageheader" style={{ marginBottom: 12 }}>
-            <div>
-              <span className="muted">{o.status}{o.delivery_status ? ` / ${o.delivery_status}` : ''}</span>
-              {o.external_order_status && <>{' '}<span className="badge">{o.external_order_status}</span></>}
-            </div>
-            <span className="muted">
-              {o.placed_at ? `Placed ${new Date(o.placed_at).toLocaleString()} · ` : ''}
-              Received {parseApiDate(o.created_at).toLocaleString()}
-            </span>
-          </div>
 
           {(markers.length > 0 || dropStop) && (
             <div style={{ marginBottom: 12 }}>
@@ -160,9 +158,9 @@ export function OrderDetailPage() {
             </div>
           )}
 
-          <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
-            <div className="card" style={{ flex: 1 }}>
-              <h4 style={{ marginTop: 0 }}>Mess (pickup)</h4>
+          <div className="od-grid">
+            <div className="card od-stop od-pickup">
+              <h4 style={{ marginTop: 0 }}>Pickup · kitchen</h4>
               {o.mess ? (
                 <div style={{ fontSize: 13 }}>
                   <div><strong>{o.mess.name}</strong></div>
@@ -172,8 +170,8 @@ export function OrderDetailPage() {
                 </div>
               ) : <p className="muted">—</p>}
             </div>
-            <div className="card" style={{ flex: 1 }}>
-              <h4 style={{ marginTop: 0 }}>Customer (drop-off)</h4>
+            <div className="card od-stop od-drop">
+              <h4 style={{ marginTop: 0 }}>Drop-off · customer</h4>
               {o.customer ? (
                 <div style={{ fontSize: 13 }}>
                   <div><strong>{o.customer.name || '—'}</strong></div>
@@ -189,7 +187,7 @@ export function OrderDetailPage() {
           </div>
 
           <h4>Items</h4>
-          <div className="card" style={{ padding: 0 }}>
+          <div className="card od-items" style={{ padding: 0 }}>
             <table style={{ fontSize: 13 }}>
               <thead><tr><th>Item</th><th>Qty</th><th style={{ textAlign: 'right' }}>Line</th></tr></thead>
               <tbody>
