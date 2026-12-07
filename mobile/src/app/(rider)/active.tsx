@@ -165,7 +165,7 @@ export default function ActiveDelivery() {
           markers={markers}
           route={route}
           etaLabel={etaLabel}
-          routeLabel={active?.route_label || 'FAST ROUTE'}
+          routeLabel={active?.route_label || ''}
         />
         <View style={styles.mapHeader}>
           <FlowScreenHeader title="Active Delivery" showLogo />

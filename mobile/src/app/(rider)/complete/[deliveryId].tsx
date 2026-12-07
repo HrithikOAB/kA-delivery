@@ -59,10 +59,7 @@ function SuccessScreen({
               <Text variant="caption" style={styles.statLabel}>TIME SPENT</Text>
               <Ionicons name="time-outline" size={16} color={colors.primary} />
             </View>
-            <Text variant="h2">{data.active_minutes} mins</Text>
-            {data.minutes_faster > 0 ? (
-              <Text variant="caption" style={styles.fasterText}>⚡ {data.minutes_faster}m faster!</Text>
-            ) : null}
+            <Text variant="h2">{data.active_minutes != null ? `${data.active_minutes} mins` : '—'}</Text>
           </PartnerCard>
           <PartnerCard variant="container" style={styles.statCard}>
             <View style={styles.statHeader}>
@@ -166,11 +163,9 @@ function HandoverForm({
             <View style={{ flex: 1 }}>
               <View style={styles.instructionTitleRow}>
                 <Text variant="label">{handover.handover_type_label}</Text>
-                <Text variant="caption" style={styles.priorityDot}> • </Text>
-                <Text variant="caption" style={styles.priorityNote}>{handover.priority_note}</Text>
               </View>
               <Text variant="bodySmall" style={{ color: colors.textMuted, marginTop: 4 }}>
-                {handover.instructions}
+                {handover.instructions || 'No special instructions from the customer.'}
               </Text>
             </View>
           </View>

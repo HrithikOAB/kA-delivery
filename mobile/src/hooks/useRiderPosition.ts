@@ -16,7 +16,7 @@ export function useRiderPosition() {
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
         if (cancelled || status !== 'granted') return;
-        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.BestForNavigation });
         if (cancelled) return;
         setPosition({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       } catch {

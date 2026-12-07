@@ -72,10 +72,9 @@ export function useRiderLocationBroadcast(active: boolean) {
           else setStatus('error');
           setLastError(err.message || 'Could not read location');
         },
-        // Desktop browsers have no GPS; forcing fresh high-accuracy fixes
-        // (maximumAge:0) makes getCurrentPosition time out. Allow a recent
-        // cached fix and network-based accuracy so web tracking is reliable.
-        { enableHighAccuracy: false, timeout: 27000, maximumAge: 15000 },
+        // High accuracy = the phone's GPS. A fix up to 5 s old is reused so
+        // desktop browsers (no GPS) still answer within the timeout.
+        { enableHighAccuracy: true, timeout: 27000, maximumAge: 5000 },
       );
     };
 

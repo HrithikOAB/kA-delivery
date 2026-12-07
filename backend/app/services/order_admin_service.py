@@ -184,6 +184,10 @@ def build_order_detail(db: Session, order: Order) -> dict:
             _remember_external_status(db, order, ext)
             payload.update(_external_detail_fields(ext))
             payload["external_order_status"] = order.external_order_status
+            # The platform often omits drop coordinates; use our geocoded ones.
+            cust = payload.get("customer") or {}
+            if cust.get("dropoff_lat") is None and order.address_lat is not None:
+                cust["dropoff_lat"], cust["dropoff_lng"] = order.address_lat, order.address_lng
             if mess is not None:
                 payload["mess"]["mess_id"] = mess.id
     return payload

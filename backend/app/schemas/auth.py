@@ -66,6 +66,14 @@ class Token(BaseModel):
     token_type: str = "bearer"
     role: str
     roles: list[str]
+    # Partner app sessions: exchange at /auth/refresh for a new access token.
+    # The session lasts until logout or suspension (no fixed expiry).
+    refresh_token: str | None = None
+    expires_in: int | None = None  # access-token lifetime in seconds
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=200)
 
 
 class RiderProfileOut(BaseModel):

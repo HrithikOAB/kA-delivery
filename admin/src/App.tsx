@@ -8,7 +8,7 @@ import { Verification } from '@/pages/Verification';
 import { Partners } from '@/pages/Partners';
 import { PartnerProfile } from '@/pages/PartnerProfile';
 import { PartnerEdit } from '@/pages/PartnerEdit';
-import { Operations } from '@/pages/Operations';
+import { LiveFleet } from '@/pages/LiveFleet';
 import { Orders } from '@/pages/Orders';
 import { OrderDetailPage } from '@/pages/OrderDetail';
 import { Settings } from '@/pages/Settings';
@@ -40,7 +40,7 @@ export function App() {
         <Route path="/partners" element={<Partners />} />
         <Route path="/partners/:riderId/edit" element={<PartnerEdit />} />
         <Route path="/partners/:riderId" element={<PartnerProfile />} />
-        <Route path="/operations" element={<Operations />} />
+        <Route path="/operations" element={<LiveFleet />} />
         <Route path="/verification" element={<Verification />} />
         <Route path="/salary" element={<Salary />} />
         <Route path="/salary/:invoiceId" element={<SalaryInvoicePage />} />

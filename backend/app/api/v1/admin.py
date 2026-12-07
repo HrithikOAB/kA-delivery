@@ -18,7 +18,6 @@ from app.models.rider_document import RiderDocument
 from app.models.user import RiderProfile, User
 from app.models.delivery import Delivery, DeliveryBatch
 from app.models.delivery_issue import DeliveryIssue
-from datetime import datetime, timezone
 
 from app.models.enums import (
     ACTIVE_ORDER_STATUSES,
@@ -29,7 +28,7 @@ from app.models.enums import (
 )
 from app.models.mess import Mess
 from app.models.order import Order
-from app.schemas.maps import PlaceAutocompleteIn, PlaceDetailsOut, PlaceSuggestionOut
+from app.schemas.maps import DirectionsOut, LatLngOut, PlaceAutocompleteIn, PlaceDetailsOut, PlaceSuggestionOut
 from app.schemas.admin import (
     PartnerLoginCodeOut,
     FleetLeaderOut,
@@ -53,6 +52,7 @@ from app.schemas.admin import (
     RiderMarkerOut,
 )
 from app.schemas.partner import DeliveryIssueOut, RiderDocumentOut
+from app.services import analytics_service
 from app.services import (
     audit_service,
     location_service,
@@ -66,6 +66,9 @@ from app.services import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+# Soft-deleted partners are hidden everywhere in the admin.
+_NOT_DELETED = RiderProfile.user_id.in_(select(User.id).where(User.deleted_at.is_(None)))
 
 # Permission tiers used across this module.
 _verify = require_admin_permission(AdminRole.partner_verification)
@@ -111,8 +114,8 @@ def list_applications(
     _: User = Depends(_verify),
     db: Session = Depends(get_db),
 ) -> Page[PartnerApplicationOut]:
-    base = select(RiderProfile)
-    count_q = select(func.count(RiderProfile.id))
+    base = select(RiderProfile).where(_NOT_DELETED)
+    count_q = select(func.count(RiderProfile.id)).where(_NOT_DELETED)
     if status is not None:
         if status == ApprovalStatus.submitted:
             statuses = [ApprovalStatus.submitted, ApprovalStatus.pending]
@@ -242,6 +245,34 @@ def _issue_out(issue: DeliveryIssue) -> DeliveryIssueOut:
     return DeliveryIssueOut.model_validate(issue)
 
 
+@router.get("/maps/directions", response_model=DirectionsOut)
+async def admin_directions(
+    origin_lat: float = Query(..., ge=-90, le=90),
+    origin_lng: float = Query(..., ge=-180, le=180),
+    dest_lat: float = Query(..., ge=-90, le=90),
+    dest_lng: float = Query(..., ge=-180, le=180),
+    _: User = Depends(_any_admin),
+) -> DirectionsOut:
+    """Google road route for admin maps (same Routes API proxy the app uses)."""
+    result = await maps_service.compute_directions(origin_lat, origin_lng, dest_lat, dest_lng)
+    return DirectionsOut(
+        points=[LatLngOut(**p) for p in result["points"]],
+        distance_meters=result.get("distance_meters"),
+        duration_seconds=result.get("duration_seconds"),
+        source=result.get("source", "straight"),
+    )
+
+
+@router.get("/analytics")
+def dashboard_analytics(
+    days: int = Query(default=14, ge=1, le=90),
+    _: User = Depends(_any_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Trends for the dashboard charts (business-timezone days)."""
+    return analytics_service.analytics(db, days)
+
+
 @router.get("/overview", response_model=OverviewOut)
 def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> OverviewOut:
     # Take force-closed apps offline so the online count reflects reality.
@@ -252,6 +283,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
 
     pending = count(
         select(func.count(RiderProfile.id)).where(
+            _NOT_DELETED,
             RiderProfile.approval_status.in_(
                 [ApprovalStatus.submitted, ApprovalStatus.under_review, ApprovalStatus.pending]
             )
@@ -259,7 +291,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     )
     approved = count(
         select(func.count(RiderProfile.id)).where(
-            RiderProfile.approval_status == ApprovalStatus.approved
+            _NOT_DELETED, RiderProfile.approval_status == ApprovalStatus.approved
         )
     )
     online = count(
@@ -282,6 +314,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     recent_profiles = db.execute(
         select(RiderProfile)
         .where(
+            _NOT_DELETED,
             RiderProfile.approval_status.in_(
                 [ApprovalStatus.submitted, ApprovalStatus.under_review, ApprovalStatus.pending]
             )
@@ -292,7 +325,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
     recent_issues = db.execute(
         select(DeliveryIssue).order_by(DeliveryIssue.id.desc()).limit(5)
     ).scalars().all()
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = analytics_service.business_day_start_utc()
     orders_today = count(
         select(func.count(Order.id)).where(Order.created_at >= today_start)
     )
@@ -318,7 +351,7 @@ def overview(_: User = Depends(_any_admin), db: Session = Depends(get_db)) -> Ov
         if o.status in {OrderStatus.assigned, OrderStatus.out_for_delivery}
     )
     approved_profiles = db.execute(
-        select(RiderProfile).where(RiderProfile.approval_status == ApprovalStatus.approved)
+        select(RiderProfile).where(_NOT_DELETED, RiderProfile.approval_status == ApprovalStatus.approved)
     ).scalars().all()
     leader_items = sorted(
         [_partner_list_item(db, p) for p in approved_profiles],
@@ -425,10 +458,10 @@ def list_partners(
 ) -> Page[PartnerListItem]:
     # Reconcile genuine presence before listing/filtering by online status.
     presence_service.sweep_stale_online(db)
-    stmt = select(RiderProfile).join(User, User.id == RiderProfile.user_id)
+    stmt = select(RiderProfile).join(User, User.id == RiderProfile.user_id).where(User.deleted_at.is_(None))
     count_stmt = select(func.count(RiderProfile.id)).join(
         User, User.id == RiderProfile.user_id
-    )
+    ).where(User.deleted_at.is_(None))
     if status is not None:
         stmt = stmt.where(RiderProfile.approval_status == status)
         count_stmt = count_stmt.where(RiderProfile.approval_status == status)
@@ -455,7 +488,7 @@ def partner_detail(
     rider_id: int, _: User = Depends(_any_admin), db: Session = Depends(get_db)
 ) -> PartnerDetail:
     user = db.get(User, rider_id)
-    if user is None or user.rider_profile is None:
+    if user is None or user.rider_profile is None or user.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Partner not found")
     profile = user.rider_profile
     base = _partner_list_item(db, profile).model_dump()
@@ -543,6 +576,10 @@ def suspend_partner(
     # Hand back anything not yet picked up so customers are not left waiting
     # on a partner who can no longer log in.
     released = partner_admin_service.release_unpicked_work(db, rider_id)
+    # Sign the partner out of the app on every device.
+    from app.services import session_service
+
+    session_service.revoke_all_for_user(db, rider_id, reason="suspended")
     audit_service.record(
         db, actor_user_id=admin.id, action="partner_suspended",
         target_type="partner", target_id=rider_id, reason=data.reason.strip(),
@@ -597,6 +634,7 @@ def _order_summary(db: Session, order: Order) -> OrderSummaryOut:
 def list_orders(
     q: str | None = Query(default=None, description="order id or external order id (ORD-…)"),
     status: OrderStatus | None = None,
+    fulfillment: str | None = Query(default=None, pattern="^(internal|external)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     _: User = Depends(_any_admin),
@@ -607,6 +645,9 @@ def list_orders(
     if status is not None:
         stmt = stmt.where(Order.status == status)
         count_stmt = count_stmt.where(Order.status == status)
+    if fulfillment is not None:
+        stmt = stmt.where(Order.fulfillment_type == fulfillment)
+        count_stmt = count_stmt.where(Order.fulfillment_type == fulfillment)
     term = (q or "").strip()
     if term:
         ref_match = Order.external_order_ref.ilike(f"%{term}%")

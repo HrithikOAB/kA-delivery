@@ -2,10 +2,12 @@ import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { DeliveryMapLayer } from '@/components/DeliveryMapLayer';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
-import { useInteractiveMap } from '@/config';
+import { hasMapCredentials, useInteractiveMap } from '@/config';
 import type { LatLng } from '@/lib/map-route';
 import { colors, radius, shadow, spacing } from '@/theme';
 import { Text } from './ui/Text';
+
+export const MISSING_KEY_CAPTION = 'Google Maps is not set up in this app build (missing map key). Contact your operations team.';
 
 export type TrackerMarkerKind = 'mess' | 'rider' | 'dropoff';
 
@@ -61,7 +63,7 @@ export function DeliveryTrackerMap({
       {useInteractiveMapLayer ? (
         <DeliveryMapLayer route={route} markers={nativeMarkers} style={{ height }} />
       ) : (
-        <MapPlaceholder caption="Map available in the installed app" />
+        <MapPlaceholder caption={hasMapCredentials ? 'Map unavailable on this device' : MISSING_KEY_CAPTION} />
       )}
 
       <View style={styles.badge} pointerEvents="none">

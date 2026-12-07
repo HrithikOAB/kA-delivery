@@ -1,7 +1,5 @@
-import { useState } from 'react';
 import { hasGoogleMaps } from '@/config';
 import { GoogleMapView } from './GoogleMapView';
-import { LeafletMapView } from './LeafletMapView';
 
 export interface MapMarker {
   id?: string;
@@ -14,9 +12,8 @@ export interface MapMarker {
 }
 
 /**
- * Google Maps when a key is configured; OpenStreetMap (Leaflet) when there is
- * no key or Google fails to load (bad key, API not enabled, blocked referrer),
- * so ops always have a working map.
+ * Google-only map surface. When the key is missing or Google can't load,
+ * a clear error explains what to fix (no other map provider is used).
  */
 export function MapView({
   markers,
@@ -37,11 +34,15 @@ export function MapView({
   fitPoints?: [number, number][];
   fitKey?: string | null;
 }) {
-  const [googleFailed, setGoogleFailed] = useState(false);
-  const props = { markers, center, zoom, height, onPick, route, fitPoints, fitKey };
-
-  if (!hasGoogleMaps || googleFailed) {
-    return <LeafletMapView {...props} />;
+  if (!hasGoogleMaps) {
+    return (
+      <div className="dm-map dm-map-fallback" style={{ height }}>
+        <p>Google Maps is not configured.</p>
+        <p className="dm-map-error-detail">
+          Set <code>VITE_GOOGLE_MAPS_KEY</code> when building the admin panel and enable the Maps JavaScript API for this site.
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -54,7 +55,6 @@ export function MapView({
       route={route}
       fitPoints={fitPoints}
       fitKey={fitKey}
-      onFailed={() => setGoogleFailed(true)}
     />
   );
 }

@@ -11,3 +11,14 @@ export async function startRiderBackgroundLocation(): Promise<boolean> {
 export async function stopRiderBackgroundLocation(): Promise<void> {
   // no-op on web
 }
+
+export interface BackgroundPostResult {
+  at: number;
+  ok: boolean;
+  error?: string;
+}
+
+/** No background task on web, so there is never a background post result. */
+export async function lastBackgroundPost(): Promise<BackgroundPostResult | null> {
+  return null;
+}

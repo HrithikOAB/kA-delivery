@@ -3,7 +3,24 @@ const appJson = require('./app.json');
 /** Expo config — injects Google Maps API key for native react-native-maps builds. */
 
 module.exports = () => {
-  const mapApiKey = process.env.EXPO_PUBLIC_MAP_API_KEY ?? '';
+  const mapApiKey = (process.env.EXPO_PUBLIC_MAP_API_KEY ?? '').trim();
+
+  const profile = process.env.EAS_BUILD_PROFILE;
+  const isReleaseBuild = profile === 'production' || profile === 'preview';
+  // A release build must talk to the real backend, never a localhost default.
+  if (isReleaseBuild && !(process.env.EXPO_PUBLIC_API_URL ?? '').startsWith('https://')) {
+    throw new Error('EXPO_PUBLIC_API_URL must be set to the https:// backend URL for release builds.');
+  }
+
+  // The app uses Google Maps only. A build without the key shows no map, so
+  // refuse to make a production/preview build without it and warn locally.
+  if (!mapApiKey) {
+    const msg =
+      'EXPO_PUBLIC_MAP_API_KEY is not set: Google Maps will not show in this build. ' +
+      'Add it to mobile/.env (local builds) or `eas env:create` (EAS builds).';
+    if (isReleaseBuild) throw new Error(msg);
+    console.warn(`\n⚠️  ${msg}\n`);
+  }
 
   return {
     ...appJson,

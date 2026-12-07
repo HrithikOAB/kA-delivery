@@ -132,13 +132,24 @@ def authenticate(db: Session, email: str, password: str) -> User:
     return user
 
 
-def issue_token(user: User, role: UserRole) -> Token:
+def issue_token(user: User, role: UserRole, refresh_token: str | None = None) -> Token:
     token = create_access_token(subject=user.id, role=role.value)
     return Token(
         access_token=token,
         role=role.value,
         roles=user.role_list,
+        refresh_token=refresh_token,
+        expires_in=settings.access_token_expire_minutes * 60,
     )
+
+
+def issue_app_session(db: Session, user: User, role: UserRole, user_agent: str | None = None) -> Token:
+    """Access token + persistent refresh token for the partner app."""
+    from app.services import session_service
+
+    raw = session_service.create(db, user, role, user_agent)
+    db.commit()
+    return issue_token(user, role, refresh_token=raw)
 
 
 def login_as(db: Session, email: str, password: str, role: UserRole) -> tuple[User, Token]:
@@ -320,7 +331,11 @@ def check_rider_can_request_code(db: Session, phone: str) -> User:
     if not _normalize_phone(phone):
         raise AuthError("Phone number is required")
     user = _get_by_phone(db, phone)
-    if user is None or not user.has_role(UserRole.rider):
+    if (
+        user is None
+        or not user.has_role(UserRole.rider)
+        or getattr(user, "deleted_at", None) is not None
+    ):
         raise AuthError("No delivery partner account found for this phone number")
     if not user.is_active:
         raise AuthError("Account is disabled")
@@ -341,7 +356,7 @@ def verify_rider_otp(db: Session, phone: str, code: str) -> tuple[User, Token]:
         user.rider_profile.phone_verified = True
     db.commit()
     db.refresh(user)
-    return user, issue_token(user, UserRole.rider)
+    return user, issue_app_session(db, user, UserRole.rider)
 
 def set_rider_online(db: Session, user: User, online: bool) -> None:
     profile = user.rider_profile

@@ -50,6 +50,14 @@ ops assign a delivery partner, and the platform polls
 - **External couriers**: when a rider is booked on Porter/Rapido/etc., ops enter
   the rider's name, contact and vehicle on the order page; the partner tracking
   API returns them so the consumer app shows them automatically.
+- **Live fleet map** (admin → Live Fleet Map): every partner on one Google map,
+  tagged with the order ids they carry; click a partner to see the pickup and
+  every drop-off (multi-drop) with Google road routes, contacts and GPS
+  freshness/accuracy. Refreshes every 5 s.
+- **Admin lifecycle actions** (all audited): add partner, sign a partner out of
+  every device, delete partner (soft delete, phone released, history kept);
+  cancel / delete orders; manage admin accounts (roles, deactivate, reset
+  password, delete — super admin only, last super admin protected).
 - **Live tracking**: rider location ingestion with validation (ownership,
   freshness, implausible-jump/speed rejection), order-scoped WebSocket push,
   REST snapshot fallback, reconnect with backoff, stale-location indicators, and

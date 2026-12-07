@@ -2,6 +2,7 @@
 on ``Base.metadata`` for Alembic autogeneration and ``create_all``.
 """
 from app.models.auth_otp import LoginOtp
+from app.models.auth_session import AuthSession
 from app.models.delivery import Delivery, DeliveryBatch, DeliveryOffer
 from app.models.delivery_issue import DeliveryIssue
 from app.models.enums import (
@@ -60,6 +61,7 @@ __all__ = [
     "SupportTicket",
     "SupportFaq",
     "LoginOtp",
+    "AuthSession",
     "UserRole",
     "AdminRole",
     "ApprovalStatus",

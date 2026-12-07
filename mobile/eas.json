@@ -11,8 +11,7 @@
         "EXPO_PUBLIC_API_URL": "https://delivery-api.khanaanywhere.com",
         "EXPO_PUBLIC_WS_URL": "wss://delivery-api.khanaanywhere.com",
         "EXPO_PUBLIC_MAP_PROVIDER": "google",
-        "EXPO_PUBLIC_LOCATION_INTERVAL_MS": "5000",
-        "EXPO_PUBLIC_LOCATION_DISTANCE_M": "30"
+        "EXPO_PUBLIC_LOCATION_INTERVAL_MS": "5000"
       },
       "environment": "development"
     },
@@ -25,8 +24,7 @@
         "EXPO_PUBLIC_API_URL": "https://delivery-api.khanaanywhere.com",
         "EXPO_PUBLIC_WS_URL": "wss://delivery-api.khanaanywhere.com",
         "EXPO_PUBLIC_MAP_PROVIDER": "google",
-        "EXPO_PUBLIC_LOCATION_INTERVAL_MS": "5000",
-        "EXPO_PUBLIC_LOCATION_DISTANCE_M": "30"
+        "EXPO_PUBLIC_LOCATION_INTERVAL_MS": "5000"
       },
       "environment": "preview"
     },
@@ -36,8 +34,7 @@
         "EXPO_PUBLIC_API_URL": "https://delivery-api.khanaanywhere.com",
         "EXPO_PUBLIC_WS_URL": "wss://delivery-api.khanaanywhere.com",
         "EXPO_PUBLIC_MAP_PROVIDER": "google",
-        "EXPO_PUBLIC_LOCATION_INTERVAL_MS": "5000",
-        "EXPO_PUBLIC_LOCATION_DISTANCE_M": "30"
+        "EXPO_PUBLIC_LOCATION_INTERVAL_MS": "5000"
       },
       "environment": "production"
     }

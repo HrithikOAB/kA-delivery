@@ -7,6 +7,9 @@ export interface Token {
   token_type: string;
   role: Role;
   roles: Role[];
+  /** Long-lived; renews the access token until logout/suspension. */
+  refresh_token?: string | null;
+  expires_in?: number | null;
 }
 
 export type ApprovalStatus =
@@ -184,12 +187,11 @@ export interface PickupChecklistItem {
 }
 
 export interface PickupTracking {
-  eta_minutes: number;
-  distance_km: number;
-  route_label: string;
-  track_status: string;
+  /** Null until the partner's GPS location is known. */
+  eta_minutes: number | null;
+  distance_km: number | null;
+  track_status: 'locating' | 'en_route' | 'arrived' | string;
   track_status_label: string;
-  progress_pct: number;
 }
 
 export interface PickupMerchant {
@@ -218,7 +220,6 @@ export interface PickupDetail {
   checklist: PickupChecklistItem[];
   all_verified: boolean;
   arrived_at_pickup: boolean;
-  gps_validation_note: string;
   rider_lat: number | null;
   rider_lng: number | null;
   drop_lat: number | null;
@@ -283,7 +284,7 @@ export interface DeliveryCompletion {
     today_deliveries?: number;
     today_earned_cents?: number;
   wallet_credited: boolean;
-  active_minutes: number;
+  active_minutes: number | null;
   estimated_minutes: number;
   minutes_faster: number;
   rider_rating?: number | null;

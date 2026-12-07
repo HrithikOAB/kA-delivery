@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # tolerated outside production (see the validator below).
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
+    # Short-lived access token; the partner app renews it with its refresh
+    # token (sessions last until logout/suspension), so expiry never logs out.
     access_token_expire_minutes: int = 60 * 24
 
     # --- Base URLs (informational) ---

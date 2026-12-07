@@ -8,43 +8,89 @@
  * one — the "battery-friendly" trade-off (not strictly every 5s when idle).
  *
  * The TaskManager task runs in a headless JS context that does NOT share the
- * in-memory `api` client / auth state, so it reads the token straight from
- * SecureStore and posts with a plain fetch.
+ * in-memory `api` client / auth state, so it reads the token from the shared
+ * session store (src/lib/session.ts), renews it on 401, and posts with a plain
+ * fetch. Each attempt's outcome is saved so the app can show the real status.
  *
  * Requires a custom dev/prod build — background tasks do not run in Expo Go.
  */
 import * as Location from 'expo-location';
-import * as SecureStore from 'expo-secure-store';
 import * as TaskManager from 'expo-task-manager';
 
 import { config } from '@/config';
+import { safeGetItem, safeSetItem } from '@/lib/safe-storage';
+import { getAccessToken, refreshAccessToken } from '@/lib/session';
 
 export const RIDER_LOCATION_TASK = 'rider-location-updates';
 
-/** Must match TOKEN_KEY in src/auth/auth-context.tsx. */
-const TOKEN_KEY = 'digimess.token';
+/** Outcome of the latest background post, read by the app to show GPS status. */
+const LAST_POST_KEY = 'digimess.bgLocation.last';
+
+export interface BackgroundPostResult {
+  at: number; // epoch ms of the attempt
+  ok: boolean;
+  error?: string;
+}
+
+async function recordResult(result: BackgroundPostResult) {
+  await safeSetItem(LAST_POST_KEY, JSON.stringify(result));
+}
+
+export async function lastBackgroundPost(): Promise<BackgroundPostResult | null> {
+  const raw = await safeGetItem(LAST_POST_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as BackgroundPostResult;
+  } catch {
+    return null;
+  }
+}
+
+async function send(loc: Location.LocationObject, token: string): Promise<Response> {
+  return fetch(`${config.apiUrl}/api/v1/rider/location`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      lat: loc.coords.latitude,
+      lng: loc.coords.longitude,
+      accuracy: loc.coords.accuracy ?? undefined,
+      heading: loc.coords.heading ?? undefined,
+      speed: loc.coords.speed ?? undefined,
+      client_timestamp: new Date(loc.timestamp).toISOString(),
+    }),
+  });
+}
 
 async function postFix(loc: Location.LocationObject): Promise<void> {
-  const token = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
-  if (!token) return;
+  let token = await getAccessToken();
+  if (!token) {
+    await recordResult({ at: Date.now(), ok: false, error: 'Not signed in' });
+    return;
+  }
   try {
-    await fetch(`${config.apiUrl}/api/v1/rider/location`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        lat: loc.coords.latitude,
-        lng: loc.coords.longitude,
-        accuracy: loc.coords.accuracy ?? undefined,
-        heading: loc.coords.heading ?? undefined,
-        speed: loc.coords.speed ?? undefined,
-        client_timestamp: new Date(loc.timestamp).toISOString(),
-      }),
-    });
-  } catch {
-    // Transient network error — the next fix will retry.
+    let resp = await send(loc, token);
+    if (resp.status === 401) {
+      // Access token expired while the app was in the background: renew it.
+      token = await refreshAccessToken();
+      resp = await send(loc, token);
+    }
+    if (resp.ok) {
+      await recordResult({ at: Date.now(), ok: true });
+    } else {
+      let detail = `Location rejected (${resp.status})`;
+      try {
+        detail = ((await resp.json()) as { detail?: string }).detail ?? detail;
+      } catch {
+        // ignore
+      }
+      await recordResult({ at: Date.now(), ok: false, error: detail });
+    }
+  } catch (err) {
+    // Network blip or session ended — the next fix retries.
+    await recordResult({ at: Date.now(), ok: false, error: err instanceof Error ? err.message : 'Network error' });
   }
 }
 
@@ -76,9 +122,13 @@ export async function startRiderBackgroundLocation(): Promise<boolean> {
     if (alreadyRunning) return true;
 
     await Location.startLocationUpdatesAsync(RIDER_LOCATION_TASK, {
-      accuracy: Location.Accuracy.Balanced,
-      timeInterval: config.locationIntervalMs, // Android: ~5s between fixes while moving
-      distanceInterval: config.locationDistanceM, // battery-friendly: skip fixes under ~30m
+      accuracy: Location.Accuracy.BestForNavigation, // satellite GPS, highest precision
+      timeInterval: config.locationIntervalMs, // Android: one fix per interval
+      // 0 = keep sending while standing still (e.g. waiting at the kitchen).
+      // A distance filter stopped all updates for a stationary partner, so ops
+      // lost them and the presence check marked them offline.
+      distanceInterval: 0,
+      deferredUpdatesInterval: config.locationIntervalMs,
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true, // iOS status-bar indicator
       foregroundService: {

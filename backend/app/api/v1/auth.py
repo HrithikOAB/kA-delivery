@@ -6,7 +6,7 @@ and have **no public signup**. Role switching is limited to roles already grante
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.auth import (
+    RefreshRequest,
     CustomerRegister,
     LoginRequest,
     MessRegister,
@@ -48,15 +49,52 @@ def rider_register(data: RiderRegister, db: Session = Depends(get_db)) -> Token:
         user = auth_service.register_rider(db, data)
     except AuthError as exc:
         raise _bad_request(exc)
-    return auth_service.issue_token(user, UserRole.rider)
+    return auth_service.issue_app_session(db, user, UserRole.rider)
+
+
+@router.post("/refresh", response_model=Token)
+def refresh_session(data: RefreshRequest, db: Session = Depends(get_db)) -> Token:
+    """Exchange the app's refresh token for a new access token.
+
+    Sessions have no fixed expiry: they end only on logout or suspension. A
+    401 here means the app must sign in again.
+    """
+    from app.services import session_service
+
+    try:
+        user, role = session_service.refresh(db, data.refresh_token)
+    except session_service.SessionError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    return auth_service.issue_token(user, role, refresh_token=data.refresh_token)
+
+
+@router.post("/session", response_model=Token)
+def start_app_session(
+    request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> Token:
+    """Upgrade a still-valid access token (from an app version without refresh
+    tokens) to a persistent session, so existing sign-ins are kept."""
+    if not user.has_role(UserRole.rider):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Partner accounts only")
+    return auth_service.issue_app_session(
+        db, user, UserRole.rider, request.headers.get("user-agent")
+    )
+
+
+@router.post("/logout", status_code=204)
+def logout(data: RefreshRequest, db: Session = Depends(get_db)) -> None:
+    """End this device's session (the refresh token stops working)."""
+    from app.services import session_service
+
+    session_service.revoke(db, data.refresh_token, reason="logout")
 
 
 @router.post("/rider/otp/request", response_model=OtpRequestResponse)
 def rider_otp_request(data: OtpRequest, db: Session = Depends(get_db)) -> OtpRequestResponse:
     """Compatibility step for app builds that "send" an OTP before the code screen.
 
-    Partners now sign in only with a one-time code that ops generate in the
-    admin panel, so this endpoint neither creates nor returns a code. It only
+    Partners sign in only with a one-time code that ops generate in the admin
+    panel, so this endpoint neither creates nor returns a code. It only
     confirms the number belongs to an active delivery partner, so those builds
     can move on to the code screen, where the partner enters the ops code.
     """

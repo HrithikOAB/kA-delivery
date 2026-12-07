@@ -466,6 +466,83 @@ def test_partners_list_survives_missing_timezone_db(client, monkeypatch):
     assert str(shift_service.local_now().utcoffset()) == "5:30:00"
 
 
+# --- Persistent app sessions ------------------------------------------------
+
+def _rider_login_with_code(client):
+    from app.database import SessionLocal
+    from app.models.user import User
+
+    atok = _admin(client)
+    with SessionLocal() as db:
+        rider = db.query(User).filter(User.email == "rider@digimess.app").one()
+        rid, phone = rider.id, rider.phone
+    code = client.post(f"/api/v1/admin/partners/{rid}/login-code", headers=_auth(atok)).json()["code"]
+    tok = client.post("/api/v1/auth/rider/otp/verify", json={"phone": phone, "code": code}).json()
+    return rid, tok, atok
+
+
+def test_refresh_token_keeps_partner_signed_in(client, monkeypatch):
+    from app.config import settings
+
+    rid, tok, _ = _rider_login_with_code(client)
+    assert tok["refresh_token"] and tok["expires_in"] == settings.access_token_expire_minutes * 60
+
+    # Simulate the access token having expired.
+    monkeypatch.setattr(settings, "access_token_expire_minutes", -1)
+    expired = client.post("/api/v1/auth/refresh", json={"refresh_token": tok["refresh_token"]}).json()["access_token"]
+    assert client.get("/api/v1/auth/me", headers=_auth(expired)).status_code == 401
+    monkeypatch.setattr(settings, "access_token_expire_minutes", 60 * 24)
+
+    # Refresh (any number of times) gives a working access token.
+    for _ in range(3):
+        r = client.post("/api/v1/auth/refresh", json={"refresh_token": tok["refresh_token"]})
+        assert r.status_code == 200, r.text
+    fresh = r.json()["access_token"]
+    assert client.get("/api/v1/auth/me", headers=_auth(fresh)).status_code == 200
+
+    # Logout ends the session.
+    assert client.post("/api/v1/auth/logout", json={"refresh_token": tok["refresh_token"]}).status_code == 204
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": tok["refresh_token"]}).status_code == 401
+
+
+def test_suspension_revokes_app_sessions(client):
+    rid, tok, atok = _rider_login_with_code(client)
+    assert client.post(f"/api/v1/admin/partners/{rid}/suspend", headers=_auth(atok), json={"reason": "policy"}).status_code == 200
+    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tok["refresh_token"]})
+    assert r.status_code == 401
+    # Reactivation does not resurrect old sessions; a new login code is needed.
+    client.post(f"/api/v1/admin/partners/{rid}/reactivate", headers=_auth(atok), json={"reason": "ok"})
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": tok["refresh_token"]}).status_code == 401
+
+
+def test_bogus_refresh_token_rejected(client):
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": "x" * 40}).status_code == 401
+
+
+def test_existing_access_token_upgrades_to_session(client, rider_token):
+    r = client.post("/api/v1/auth/session", headers=_auth(rider_token))
+    assert r.status_code == 200, r.text
+    refresh = r.json()["refresh_token"]
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": refresh}).status_code == 200
+    atok = _admin(client)
+    assert client.post("/api/v1/auth/session", headers=_auth(atok)).status_code == 403
+
+
+def test_admin_directions_uses_google_proxy(client, monkeypatch):
+    from app.services import maps_service
+
+    async def fake(olat, olng, dlat, dlng, travel_mode="TWO_WHEELER"):
+        return {"points": [{"lat": olat, "lng": olng}, {"lat": dlat, "lng": dlng}],
+                "distance_meters": 1234, "duration_seconds": 300, "source": "google"}
+
+    monkeypatch.setattr(maps_service, "compute_directions", fake)
+    atok = _admin(client)
+    r = client.get("/api/v1/admin/maps/directions?origin_lat=19.87&origin_lng=75.32&dest_lat=19.88&dest_lng=75.34",
+                   headers=_auth(atok))
+    assert r.status_code == 200 and r.json()["source"] == "google" and r.json()["distance_meters"] == 1234
+    assert client.get("/api/v1/admin/maps/directions?origin_lat=1&origin_lng=1&dest_lat=2&dest_lng=2").status_code == 401
+
+
 def test_legacy_otp_request_step_works_with_admin_code(client):
     """Installed app builds call /otp/request before the code screen.
 

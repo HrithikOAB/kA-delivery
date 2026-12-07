@@ -3,6 +3,7 @@
  */
 import { File as FsFile, UploadType } from 'expo-file-system';
 import { config } from '@/config';
+import { refreshAccessToken, SessionExpiredError } from '@/lib/session';
 import type { DeliveryHistoryResponse, HistoryPeriod, HistoryStatus,
   Batch,
   DeliveryCompletion,
@@ -47,18 +48,26 @@ async function request<T>(
   options: { method?: string; body?: unknown; auth?: boolean } = {}
 ): Promise<T> {
   const { method = 'GET', body, auth = true } = options;
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (auth && authToken) headers.Authorization = `Bearer ${authToken}`;
 
-  let resp: Response;
-  try {
-    resp = await fetch(`${config.apiUrl}/api/v1${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError(0, 'Network error — is the backend reachable?');
+  const send = async (token: string | null): Promise<Response> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (auth && token) headers.Authorization = `Bearer ${token}`;
+    try {
+      return await fetch(`${config.apiUrl}/api/v1${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new ApiError(0, 'Network error — is the backend reachable?');
+    }
+  };
+
+  let resp = await send(authToken);
+  // Access token expired: renew with the refresh token and retry once.
+  if (resp.status === 401 && auth && authToken) {
+    const renewed = await renewToken();
+    resp = await send(renewed);
   }
 
   if (resp.status === 204) return undefined as T;
@@ -69,6 +78,21 @@ async function request<T>(
     throw new ApiError(resp.status, extractDetail(data) ?? `Request failed (${resp.status})`);
   }
   return data as T;
+}
+
+/** Refresh the access token; maps failures onto ApiError for callers. */
+async function renewToken(): Promise<string> {
+  try {
+    const token = await refreshAccessToken();
+    authToken = token;
+    return token;
+  } catch (err) {
+    if (err instanceof SessionExpiredError) {
+      authToken = null;
+      throw new ApiError(401, err.message);
+    }
+    throw new ApiError(0, 'Network error — could not renew your session');
+  }
 }
 
 function safeJson(text: string): unknown {
@@ -211,11 +235,24 @@ async function uploadViaFetch<T>(path: string, fileUri: string, opts: UploadOpts
  * unavailable). Extra form fields go in `parameters`.
  */
 async function uploadMultipart<T>(path: string, fileUri: string, opts: UploadOpts): Promise<T> {
-  if (hasNativeFileUpload()) return uploadViaNativeFile<T>(path, fileUri, opts);
-  return uploadViaFetch<T>(path, fileUri, opts);
+  const upload = () =>
+    hasNativeFileUpload() ? uploadViaNativeFile<T>(path, fileUri, opts) : uploadViaFetch<T>(path, fileUri, opts);
+  try {
+    return await upload();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401 && authToken) {
+      await renewToken();
+      return upload();
+    }
+    throw err;
+  }
 }
 
 export const api = {
+  /** Turn a still-valid access token into a persistent session (older installs). */
+  startSession: () => request<Token>('/auth/session', { method: 'POST' }),
+  logout: (refresh_token: string) =>
+    request<void>('/auth/logout', { method: 'POST', body: { refresh_token }, auth: false }),
   verifyRiderOtp: (phone: string, code: string) =>
     request<Token>('/auth/rider/otp/verify', { method: 'POST', body: { phone, code }, auth: false }),
   registerRider: (body: {

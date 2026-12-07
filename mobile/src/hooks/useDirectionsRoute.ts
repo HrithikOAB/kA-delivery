@@ -1,17 +1,25 @@
-import { useEffect, useState } from 'react';
+/**
+ * Road route between two points from Google (Routes API via our backend, so
+ * the server key never ships in the app).
+ *
+ * Only Google routes are drawn. If Google can't answer (Routes API not
+ * enabled, quota, offline) the result is a dashed straight line marked
+ * `source: 'straight'` — never a route from another provider passed off as
+ * Google. A new route is fetched only when the rider has moved more than
+ * REFETCH_METERS or the destination changes, to keep Routes API usage low.
+ */
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/api/client';
 import type { DirectionsResult } from '@/hooks/directions.types';
-import { fetchOsrmDirections } from '@/lib/osrm-directions';
-import { interpolateRoute, type LatLng } from '@/lib/map-route';
+import { distanceMeters, interpolateRoute, type LatLng } from '@/lib/map-route';
 
 export type { DirectionsResult } from '@/hooks/directions.types';
 
-function straightFallback(origin: LatLng, destination: LatLng): LatLng[] {
-  return [origin, ...interpolateRoute(origin, destination, 8), destination];
-}
+const REFETCH_METERS = 50;
+const IDLE: DirectionsResult = { route: [], distanceKm: null, durationMinutes: null, source: 'idle' };
 
-function isRoadRoute(points: LatLng[] | undefined, source: string | undefined) {
-  return source === 'google' && !!points && points.length > 2;
+function straight(origin: LatLng, destination: LatLng): LatLng[] {
+  return [origin, ...interpolateRoute(origin, destination, 8), destination];
 }
 
 export function useDirectionsRoute(
@@ -19,75 +27,49 @@ export function useDirectionsRoute(
   destination: LatLng | null,
   enabled = true,
 ): DirectionsResult {
-  const [route, setRoute] = useState<LatLng[]>([]);
-  const [distanceKm, setDistanceKm] = useState<number | null>(null);
-  const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
-  const [source, setSource] = useState<DirectionsResult['source']>('idle');
+  const [result, setResult] = useState<DirectionsResult>(IDLE);
+  const fetchedFor = useRef<{ origin: LatLng; destination: LatLng } | null>(null);
+
+  const oLat = origin?.lat;
+  const oLng = origin?.lng;
+  const dLat = destination?.lat;
+  const dLng = destination?.lng;
 
   useEffect(() => {
-    if (!enabled || !origin || !destination) return;
+    if (!enabled || oLat == null || oLng == null || dLat == null || dLng == null) return;
+    const o = { lat: oLat, lng: oLng };
+    const d = { lat: dLat, lng: dLng };
+    const prev = fetchedFor.current;
+    if (
+      prev &&
+      distanceMeters(prev.destination, d) < 1 &&
+      distanceMeters(prev.origin, o) < REFETCH_METERS
+    ) {
+      return; // still on the same route — reuse it
+    }
+    fetchedFor.current = { origin: o, destination: d };
 
     let cancelled = false;
-
-    const apply = (points: LatLng[], meters: number | null, seconds: number | null, src: DirectionsResult['source']) => {
-      setRoute(points);
-      setDistanceKm(meters != null ? meters / 1000 : null);
-      setDurationMinutes(seconds != null ? Math.round(seconds / 60) : null);
-      setSource(src);
-    };
-
-    const run = async () => {
-      let backendPoints: LatLng[] | undefined;
-      let backendSource: string | undefined;
-
+    void (async () => {
       try {
-        const res = await api.directions(origin.lat, origin.lng, destination.lat, destination.lng);
+        const res = await api.directions(o.lat, o.lng, d.lat, d.lng);
         if (cancelled) return;
-        backendPoints = res.points;
-        backendSource = res.source;
-        if (isRoadRoute(res.points, res.source)) {
-          apply(res.points, res.distance_meters, res.duration_seconds, 'google');
-          return;
-        }
+        const isGoogle = res.source === 'google' && res.points.length > 1;
+        setResult({
+          route: isGoogle ? res.points : straight(o, d),
+          distanceKm: isGoogle && res.distance_meters != null ? res.distance_meters / 1000 : null,
+          durationMinutes: isGoogle && res.duration_seconds != null ? Math.round(res.duration_seconds / 60) : null,
+          source: isGoogle ? 'google' : 'straight',
+        });
       } catch {
-        // Backend directions may be unavailable in production.
-      }
-
-      try {
-        const osrm = await fetchOsrmDirections(origin, destination);
         if (cancelled) return;
-        if (osrm.points.length > 2) {
-          apply(osrm.points, osrm.distance_meters, osrm.duration_seconds, 'google');
-          return;
-        }
-      } catch {
-        // Fall through to straight line.
+        fetchedFor.current = null; // retry on the next position update
+        setResult({ route: straight(o, d), distanceKm: null, durationMinutes: null, source: 'straight' });
       }
+    })();
+    return () => { cancelled = true; };
+  }, [enabled, oLat, oLng, dLat, dLng]);
 
-      if (cancelled) return;
-
-      if (backendPoints?.length) {
-        apply(
-          backendPoints,
-          null,
-          null,
-          backendSource === 'google' ? 'google' : 'straight',
-        );
-        return;
-      }
-
-      apply(straightFallback(origin, destination), null, null, 'straight');
-    };
-
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, origin?.lat, origin?.lng, destination?.lat, destination?.lng]);
-
-  // Inactive: report an idle result rather than resetting state in the effect.
-  if (!enabled || !origin || !destination) {
-    return { route: [], distanceKm: null, durationMinutes: null, source: 'idle' };
-  }
-  return { route, distanceKm, durationMinutes, source };
+  if (!enabled || origin == null || destination == null) return IDLE;
+  return result;
 }

@@ -3,8 +3,7 @@ import { useState } from 'react';
 import { api } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useAsync } from '@/hooks/useAsync';
-import { Page } from '@/components/Layout';
-import { AsyncView } from '@/ui/kit';
+import { Alert, AsyncView, Card, PageHeader, Pill, StatCard } from '@/ui/kit';
 import type { RiderSlots, ShiftSlot } from '@/api/types';
 
 const CAN_EDIT = ['super_admin', 'operations'];
@@ -27,53 +26,107 @@ export function ShiftSlots() {
     void act(() => api.deleteShiftSlot(s.id));
   };
 
+  const slots = data ?? [];
+  const active = slots.filter((x) => x.is_active);
+  const assigned = slots.reduce((n, x) => n + x.rider_count, 0);
+
   return (
-    <Page title="Shift slots">
-      <div className="card" style={{ marginBottom: 16, fontSize: 13 }}>
-        Partners pick the slots they will work. During a selected slot they are switched <strong>online</strong> automatically
-        and can accept deliveries; when it ends they go <strong>offline</strong> (after finishing any delivery in progress).
-        Outside their slots partners cannot go online. Deactivate every slot to turn this off.
+    <div className="content">
+      <PageHeader title="Shift slots" subtitle="Daily working windows. Partners go online automatically during their assigned slots." />
+
+      <div className="stat-grid">
+        <StatCard label="Active slots" value={active.length} sub={`${slots.length - active.length} inactive`} tone="purple" />
+        <StatCard label="Partner assignments" value={assigned} sub="across all slots" tone="green" />
+        <StatCard label="Hours covered / day" value={`${coveredHours(active)}h`} sub="by active slots" tone="blue" />
+        <StatCard label="Enforcement" value={active.length ? 'On' : 'Off'} sub={active.length ? 'Online only during slots' : 'Partners can go online any time'} tone={active.length ? 'mint' : 'grey'} />
       </div>
+
+      <Card title="Today's timeline" subtitle="Active slots across the day (business time)">
+        <SlotTimeline slots={active} />
+      </Card>
 
       {canEdit && <SlotForm key={editing?.id ?? 'new'} slot={editing} busy={busy} onCancel={() => setEditing(null)}
         onSave={async (body) => {
           const ok = await act(() => (editing ? api.updateShiftSlot(editing.id, body) : api.createShiftSlot(body)));
           if (ok) setEditing(null);
         }} />}
-      {err && <div className="card" style={{ background: '#fee2e2', marginBottom: 12 }}>{err}</div>}
+      {err && <Alert tone="red" onClose={() => setErr(null)}>{err}</Alert>}
 
-      <AsyncView data={data} loading={loading} error={error} onRetry={reload} stale={stale} isEmpty={(d) => d.length === 0}
-        emptyTitle="No slots yet. Partners can go online any time until you add one.">
-        {(slots) => (
-          <div className="card" style={{ padding: 0 }}>
-            <table>
-              <thead><tr><th>Slot</th><th>Time</th><th>Partners</th><th>Status</th><th /></tr></thead>
-              <tbody>
-                {slots.map((s) => (
-                  <tr key={s.id}>
-                    <td><strong>{s.name}</strong></td>
-                    <td>{s.label}</td>
-                    <td>{s.rider_count}{s.max_riders != null ? ` / ${s.max_riders}` : ''}</td>
-                    <td>{s.is_active
-                      ? <span className="badge" style={{ background: '#dcfce7', color: '#15803d' }}>Active</span>
-                      : <span className="badge" style={{ background: '#f3f4f6', color: '#6b7280' }}>Inactive</span>}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {canEdit && <>
-                        <button className="btn secondary sm" disabled={busy} onClick={() => setEditing(s)}>Edit</button>{' '}
-                        <button className="btn secondary sm" disabled={busy} onClick={() => void act(() => api.updateShiftSlot(s.id, { is_active: !s.is_active }))}>
-                          {s.is_active ? 'Deactivate' : 'Activate'}
-                        </button>{' '}
-                        <button className="btn danger sm" disabled={busy} onClick={() => remove(s)}>Delete</button>
-                      </>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <Card title="All slots" flush>
+        <AsyncView data={data} loading={loading} error={error} onRetry={reload} stale={stale} isEmpty={(d) => d.length === 0}
+          emptyTitle="No slots yet. Partners can go online any time until you add one.">
+          {(list) => (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Slot</th><th>Time</th><th>Partners</th><th>Status</th><th /></tr></thead>
+                <tbody>
+                  {list.map((x) => (
+                    <tr key={x.id}>
+                      <td><span className="slot-swatch" style={{ background: slotColor(x.id) }} /><b>{x.name}</b></td>
+                      <td>{x.label}</td>
+                      <td>
+                        <b>{x.rider_count}</b>{x.max_riders != null ? <span className="muted"> / {x.max_riders}</span> : <span className="muted"> · no limit</span>}
+                        {x.max_riders != null && <div className="progress" style={{ width: 90, marginTop: 4 }}><div style={{ width: `${Math.min(100, (x.rider_count / x.max_riders) * 100)}%` }} /></div>}
+                      </td>
+                      <td>{x.is_active ? <Pill tone="green" dot>Active</Pill> : <Pill tone="grey" dot>Inactive</Pill>}</td>
+                      <td className="t-actions">
+                        {canEdit && <>
+                          <button className="btn secondary sm" disabled={busy} onClick={() => { setEditing(x); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Edit</button>
+                          <button className="btn secondary sm" disabled={busy} onClick={() => void act(() => api.updateShiftSlot(x.id, { is_active: !x.is_active }))}>
+                            {x.is_active ? 'Deactivate' : 'Activate'}
+                          </button>
+                          <button className="btn outline-danger sm" disabled={busy} onClick={() => remove(x)}>Delete</button>
+                        </>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </AsyncView>
+      </Card>
+    </div>
+  );
+}
+
+const SLOT_COLORS = ['#5B3DF5', '#19C6A5', '#F59E0B', '#3B82F6', '#EC4899', '#8B5CF6'];
+const slotColor = (id: number) => SLOT_COLORS[id % SLOT_COLORS.length];
+const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+
+/** Split overnight slots into same-day segments (minutes from midnight). */
+function segments(s: ShiftSlot): [number, number][] {
+  const a = toMin(s.start_time); const b = toMin(s.end_time);
+  return b > a ? [[a, b]] : [[a, 1440], [0, b]];
+}
+
+function coveredHours(slots: ShiftSlot[]) {
+  const covered = new Array(1440).fill(false);
+  slots.forEach((s) => segments(s).forEach(([a, b]) => { for (let i = a; i < b; i++) covered[i] = true; }));
+  return Math.round((covered.filter(Boolean).length / 60) * 10) / 10;
+}
+
+function SlotTimeline({ slots }: { slots: ShiftSlot[] }) {
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (!slots.length) return <p className="muted empty-copy">No active slots.</p>;
+  return (
+    <div className="slot-timeline">
+      <div className="slot-hours">{[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => <span key={h} style={{ left: `${(h / 24) * 100}%` }}>{h === 24 ? '' : `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`}</span>)}</div>
+      {slots.map((s) => (
+        <div key={s.id} className="slot-lane">
+          <span className="slot-lane-label">{s.name}</span>
+          <div className="slot-track">
+            {segments(s).map(([a, b], i) => (
+              <div key={i} className="slot-bar" style={{ left: `${(a / 1440) * 100}%`, width: `${((b - a) / 1440) * 100}%`, background: slotColor(s.id) }} title={`${s.name} · ${s.label}`}>
+                {i === 0 && <span>{s.label} · {s.rider_count}</span>}
+              </div>
+            ))}
+            <div className="slot-now" style={{ left: `${(nowMin / 1440) * 100}%` }} />
           </div>
-        )}
-      </AsyncView>
-    </Page>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -91,9 +144,9 @@ function SlotForm({ slot, busy, onSave, onCancel }: {
   const valid = name.trim() && start && end && start !== end && (capNum == null || (Number.isInteger(capNum) && capNum > 0));
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
+    <div className="card">
       <h3 style={{ marginTop: 0 }}>{slot ? `Edit “${slot.name}”` : 'Add a slot'}</h3>
-      <div className="row" style={{ alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+      <div className="form-grid">
         <div className="field" style={{ flex: 2, minWidth: 140, marginBottom: 0 }}>
           <label htmlFor="slot-name">Name</label>
           <input id="slot-name" value={name} maxLength={64} placeholder="e.g. Lunch" onChange={(e) => setName(e.target.value)} />
@@ -143,7 +196,7 @@ export function PartnerSlotsPanel({ riderId }: { riderId: number }) {
     <div className="card" style={{ marginBottom: 12 }}>
       <h3 style={{ marginTop: 0 }}>Working slots</h3>
       {error && <p className="muted">{error}</p>}
-      {err && <div className="card" style={{ background: '#fee2e2', marginBottom: 8 }}>{err}</div>}
+      {err && <div className="alert alert-red" style={{ marginBottom: 8 }}>{err}</div>}
       {data && data.slots.length === 0 && <p className="muted" style={{ margin: 0 }}>No shift slots configured — partner can go online any time.</p>}
       {data && data.slots.length > 0 && (
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

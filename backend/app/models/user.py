@@ -33,6 +33,9 @@ class User(Base, TimestampMixin):
     )
     # Reason captured when an account is suspended (admin action; audited).
     suspended_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Set when an admin deletes the account (soft delete: history is kept,
+    # phone/email are released, the account can never sign in again).
+    deleted_at: Mapped[datetime | None] = mapped_column(nullable=True, index=True)
 
     rider_profile: Mapped["RiderProfile | None"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"

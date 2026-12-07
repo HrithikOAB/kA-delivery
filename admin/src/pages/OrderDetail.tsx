@@ -4,9 +4,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/client';
 import { Page } from '@/components/Layout';
 import { MapView, type MapMarker } from '@/components/MapView';
-import { ApiInspector } from '@/components/ApiInspector';
-import { fetchRoadRoute } from '@/lib/directions';
+import { fetchMultiStopRoute, type MultiStopRoute, type Stop } from '@/lib/directions';
 import { money } from '@/theme';
+import { Loading, OrderStatusPill, Pill, ReasonModal } from '@/ui/kit';
 import type { CandidateRider, ExternalProvider, OrderDetail } from '@/api/types';
 
 export function OrderDetailPage() {
@@ -16,82 +16,151 @@ export function OrderDetailPage() {
   const [o, setO] = useState<OrderDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [modal, setModal] = useState<'cancel' | 'delete' | null>(null);
 
   const load = () => api.order(id).then(setO).catch((e) => setErr(e.message));
   useEffect(() => { setO(null); setErr(null); if (!Number.isNaN(id)) void load(); /* eslint-disable-next-line */ }, [id]);
 
   const back = <button className="btn ghost sm" onClick={() => navigate('/orders')}>← Back to orders</button>;
 
-  // The external API can omit coordinates (customer location is often null).
+  // Rider's live position while the order is with a KA partner.
+  const [rider, setRider] = useState<{ lat: number; lng: number; is_stale: boolean; age_seconds: number } | null>(null);
+  const trackable = !!o && o.fulfillment_type !== 'external' && !!o.assignment?.rider_id
+    && !['delivered', 'cancelled'].includes(o.status);
+  useEffect(() => {
+    if (!trackable) { setRider(null); return; }
+    let stop = false;
+    const tick = () => api.orderTracking(id).then((t) => { if (!stop) setRider(t.rider_location); }).catch(() => {});
+    void tick();
+    const timer = setInterval(tick, 10_000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [id, trackable]);
+
   const pickup = o?.mess && o.mess.lat != null && o.mess.lng != null ? { lat: o.mess.lat, lng: o.mess.lng } : null;
-  const dropoff = o?.customer && o.customer.dropoff_lat != null && o.customer.dropoff_lng != null
+  const dropCoords = o?.customer && o.customer.dropoff_lat != null && o.customer.dropoff_lng != null
     ? { lat: o.customer.dropoff_lat, lng: o.customer.dropoff_lng }
     : null;
+  // No drop coordinates from the platform: let Google Directions geocode the address.
+  const dropAddress = o?.customer?.dropoff_text?.trim() || '';
+  const dropStop: Stop | null = dropCoords ?? (dropAddress ? dropAddress : null);
+  const pickedUp = !!o && ['picked_up', 'out_for_delivery'].includes(o.status);
+
+  const chain: Stop[] = [];
+  const chainLabels: string[] = [];
+  if (rider) { chain.push({ lat: rider.lat, lng: rider.lng }); chainLabels.push('Rider'); }
+  if (pickup && !(rider && pickedUp)) { chain.push(pickup); chainLabels.push('Mess'); }
+  if (dropStop) { chain.push(dropStop); chainLabels.push('Drop'); }
+  const chainKey = JSON.stringify([rider ? [rider.lat.toFixed(3), rider.lng.toFixed(3)] : null, pickup, dropStop, pickedUp]);
+
+  const [route, setRoute] = useState<MultiStopRoute | null>(null);
+  const [routeState, setRouteState] = useState<'idle' | 'loading' | 'done' | 'failed'>('idle');
+  useEffect(() => {
+    if (chain.length < 2) { setRoute(null); setRouteState('idle'); return; }
+    let cancelled = false;
+    setRouteState('loading');
+    void fetchMultiStopRoute(chain).then((res) => {
+      if (cancelled) return;
+      setRoute(res);
+      setRouteState(res ? 'done' : 'failed');
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainKey]);
+
+  // Drop pin: platform coordinates, else where Google geocoded the address.
+  const dropPoint = dropCoords ?? (route && typeof dropStop === 'string' ? route.stopPoints[route.stopPoints.length - 1] ?? null : null);
   const markers: MapMarker[] = [
-    ...(pickup ? [{ ...pickup, kind: 'pickup' as const, label: o?.mess?.name ?? 'Pickup' }] : []),
-    ...(dropoff ? [{ ...dropoff, kind: 'dropoff' as const, label: 'Drop-off' }] : []),
+    ...(pickup ? [{ ...pickup, kind: 'pickup' as const, label: o?.mess?.name ?? 'Mess (pickup)' }] : []),
+    ...(dropPoint ? [{ ...dropPoint, kind: 'dropoff' as const, label: dropCoords ? 'Drop-off' : 'Drop-off (from address)' }] : []),
+    ...(rider ? [{ lat: rider.lat, lng: rider.lng, kind: 'rider' as const, label: o?.assignment?.rider_name ?? 'Rider', stale: rider.is_stale }] : []),
   ];
   const fitPoints: [number, number][] = markers.map((m) => [m.lat, m.lng]);
-  const straightLine = useMemo<[number, number][]>(
-    () => (pickup && dropoff ? [[pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]] : []),
-    [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng],
-  );
-  // <GoogleMap> center is controlled, so it must sit near the markers or it
-  // overrides fitBounds and the markers render off-screen. Use the midpoint.
   const mapCenter = useMemo<[number, number] | undefined>(() => {
     if (fitPoints.length === 0) return undefined;
-    const lat = fitPoints.reduce((s, p) => s + p[0], 0) / fitPoints.length;
-    const lng = fitPoints.reduce((s, p) => s + p[1], 0) / fitPoints.length;
+    const lat = fitPoints.reduce((sum, p) => sum + p[0], 0) / fitPoints.length;
+    const lng = fitPoints.reduce((sum, p) => sum + p[1], 0) / fitPoints.length;
     return [lat, lng];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(fitPoints)]);
-  const [roadRoute, setRoadRoute] = useState<[number, number][] | null>(null);
-  useEffect(() => {
-    if (!pickup || !dropoff) { setRoadRoute(null); return; }
-    const controller = new AbortController();
-    void fetchRoadRoute(pickup, dropoff, controller.signal).then((res) => {
-      setRoadRoute(res && res.points.length > 1 ? res.points : null);
-    });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng]);
+  const routeLine: [number, number][] = route
+    ? route.path.map((p) => [p.lat, p.lng] as [number, number])
+    : fitPoints.length > 1 && routeState === 'failed' ? fitPoints : [];
+  const legSummary = route
+    ? route.legs.map((leg, i) => `${chainLabels[i]} → ${chainLabels[i + 1]}: ${leg.distanceText ?? '?'}, ${leg.durationText ?? '?'}`).join(' · ')
+    : '';
 
   // Guard after all hooks so the hook order never changes between renders.
   if (Number.isNaN(id)) return <Page title="Order" action={back}><p className="muted">Invalid order id.</p></Page>;
 
+  const canCancel = !!o && o.status !== 'delivered' && o.status !== 'cancelled';
+  const canDelete = !!o && (o.status === 'placed' || o.status === 'cancelled');
+  const actions = (
+    <div className="row" style={{ gap: 8 }}>
+      {canCancel && <button className="btn outline-danger sm" onClick={() => setModal('cancel')}>Cancel order</button>}
+      {canDelete && <button className="btn danger sm" onClick={() => setModal('delete')}>Delete order</button>}
+      {back}
+    </div>
+  );
+
   return (
     <Page
       title={o ? (o.external_order_ref ?? `Order #${o.order_id}`) : 'Order'}
-      action={back}
+      subtitle={o ? (
+        <span className="order-sub">
+          <OrderStatusPill status={o.status} />
+          {o.delivery_status && <Pill tone="grey">Delivery: {o.delivery_status.replace(/_/g, ' ')}</Pill>}
+          {o.external_order_status && <Pill tone="blue">Partner: {o.external_order_status.toLowerCase()}</Pill>}
+          <span>{o.placed_at ? `Placed ${new Date(o.placed_at).toLocaleString('en-IN')} · ` : ''}Received {parseApiDate(o.created_at).toLocaleString('en-IN')}</span>
+        </span>
+      ) : undefined}
+      action={actions}
     >
-      {err && <div className="card" style={{ background: '#fee2e2', marginBottom: 12 }}>{err}</div>}
-      {!o ? <p>Loading…</p> : (
+      {modal === 'cancel' && o && (
+        <ReasonModal
+          title={`Cancel ${o.external_order_ref ?? `order #${o.order_id}`}?`}
+          description="The order is cancelled for everyone: any partner offer or assignment is withdrawn and the partner is notified. This cannot be undone."
+          confirmLabel="Cancel order"
+          danger
+          onConfirm={async (r) => { await api.cancelOrder(o.order_id, r); await load(); }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === 'delete' && o && (
+        <ReasonModal
+          title={`Delete ${o.external_order_ref ?? `order #${o.order_id}`} permanently?`}
+          description="The order is removed from the system. The audit log keeps a record of the deletion."
+          confirmLabel="Delete order"
+          danger
+          confirmPhrase={o.external_order_ref ?? String(o.order_id)}
+          onConfirm={async (r) => { await api.deleteOrder(o.order_id, r); navigate('/orders'); }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {err && <div className="alert alert-red">{err}</div>}
+      {!o ? <Loading label="Loading order…" /> : (
         <>
           {o.external_error && (
-            <div className="card" style={{ background: '#fef3c7', marginBottom: 12, fontSize: 13 }}>
+            <div className="alert alert-amber">
               Could not load order details from the external order API: {o.external_error}. Showing what is stored locally.
             </div>
           )}
-          <div className="pageheader" style={{ marginBottom: 12 }}>
-            <div>
-              <span className="muted">{o.status}{o.delivery_status ? ` / ${o.delivery_status}` : ''}</span>
-              {o.external_order_status && <>{' '}<span className="badge">{o.external_order_status}</span></>}
-            </div>
-            <span className="muted">
-              {o.placed_at ? `Placed ${new Date(o.placed_at).toLocaleString()} · ` : ''}
-              Received {parseApiDate(o.created_at).toLocaleString()}
-            </span>
-          </div>
 
-          {markers.length > 0 && (
+          {(markers.length > 0 || dropStop) && (
             <div style={{ marginBottom: 12 }}>
-              <MapView markers={markers} height={260} center={mapCenter} fitPoints={fitPoints} fitKey={`order-${o.order_id}`} route={roadRoute ?? straightLine} />
+              <MapView markers={markers} height={320} center={mapCenter} fitPoints={fitPoints} fitKey={`order-${o.order_id}-${markers.length}`} route={routeLine} />
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                {routeState === 'loading' && 'Getting Google directions…'}
+                {routeState === 'done' && <>Google Directions (live traffic) — {legSummary}{rider?.is_stale ? ' · rider GPS is stale' : ''}</>}
+                {routeState === 'failed' && 'Google could not find a road route — showing a straight line. Check the drop address.'}
+                {routeState === 'idle' && !pickup && 'This order has no mess location yet.'}
+                {routeState === 'idle' && pickup && !dropStop && 'The customer has no drop address yet.'}
+              </div>
             </div>
           )}
 
-          <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
-            <div className="card" style={{ flex: 1 }}>
-              <h4 style={{ marginTop: 0 }}>Mess (pickup)</h4>
+          <div className="od-grid">
+            <div className="card od-stop od-pickup">
+              <h4 style={{ marginTop: 0 }}>Pickup · kitchen</h4>
               {o.mess ? (
                 <div style={{ fontSize: 13 }}>
                   <div><strong>{o.mess.name}</strong></div>
@@ -101,14 +170,16 @@ export function OrderDetailPage() {
                 </div>
               ) : <p className="muted">—</p>}
             </div>
-            <div className="card" style={{ flex: 1 }}>
-              <h4 style={{ marginTop: 0 }}>Customer (drop-off)</h4>
+            <div className="card od-stop od-drop">
+              <h4 style={{ marginTop: 0 }}>Drop-off · customer</h4>
               {o.customer ? (
                 <div style={{ fontSize: 13 }}>
                   <div><strong>{o.customer.name || '—'}</strong></div>
                   {o.customer.phone && <div>☎ {o.customer.phone}</div>}
                   <div className="muted">{o.customer.dropoff_text || 'No address provided'}</div>
-                  {!dropoff && <div className="muted" style={{ fontSize: 11 }}>No drop-off coordinates</div>}
+                  {dropPoint
+                    ? <div className="muted" style={{ fontSize: 11 }}>{dropPoint.lat.toFixed(5)}, {dropPoint.lng.toFixed(5)}{dropCoords ? '' : ' (located from address by Google)'}</div>
+                    : <div className="muted" style={{ fontSize: 11 }}>No map location yet</div>}
                   {o.customer.note && <div style={{ marginTop: 4 }}>Note: {o.customer.note}</div>}
                 </div>
               ) : <p className="muted">—</p>}
@@ -116,7 +187,7 @@ export function OrderDetailPage() {
           </div>
 
           <h4>Items</h4>
-          <div className="card" style={{ padding: 0 }}>
+          <div className="card od-items" style={{ padding: 0 }}>
             <table style={{ fontSize: 13 }}>
               <thead><tr><th>Item</th><th>Qty</th><th style={{ textAlign: 'right' }}>Line</th></tr></thead>
               <tbody>
@@ -172,7 +243,6 @@ export function OrderDetailPage() {
           {o.issues.length === 0 && <p className="muted">None.</p>}
         </>
       )}
-      <ApiInspector />
     </Page>
   );
 }

@@ -191,9 +191,6 @@ export default function HelpSupport() {
 
   if (!data) return null;
 
-  const waitLabel = data.agent_desk.avg_wait_minutes < 2
-    ? '< 2 mins'
-    : `< ${data.agent_desk.avg_wait_minutes} mins`;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -224,54 +221,26 @@ export default function HelpSupport() {
           />
         ) : null}
 
-        <PartnerCard style={styles.sosCard}>
-          <View style={styles.sosRow}>
-            <View style={styles.sosIcon}>
-              <Ionicons name="warning" size={22} color={colors.danger} />
-            </View>
-            <View style={styles.sosBody}>
-              <Text variant="label">In an active delivery emergency?</Text>
-              <Text variant="bodySmall" style={styles.sosSubtext}>
-                Accidents, safety threats, or navigation breakdown during an active delivery — call our SOS hotline immediately.
-              </Text>
-            </View>
-          </View>
-          <Button
-            title="Call Rider SOS Hotline"
-            onPress={() => Linking.openURL(`tel:${data.sos_hotline}`)}
-            style={{ marginTop: spacing.md }}
-          />
-        </PartnerCard>
-
-        <PartnerCard style={styles.agentCard}>
-          <View style={styles.agentRow}>
-            <View style={styles.agentAvatarWrap}>
-              <View style={styles.agentAvatar}>
-                <Ionicons name="headset" size={20} color={colors.primary} />
+        {data.sos_hotline ? (
+          <PartnerCard style={styles.sosCard}>
+            <View style={styles.sosRow}>
+              <View style={styles.sosIcon}>
+                <Ionicons name="warning" size={22} color={colors.danger} />
               </View>
-              {data.agent_desk.is_live ? <View style={styles.liveDot} /> : null}
-            </View>
-            <View style={styles.agentInfo}>
-              <View style={styles.agentTitleRow}>
-                <Text variant="label">Agent Desk</Text>
-                {data.agent_desk.is_live ? (
-                  <View style={styles.liveBadge}>
-                    <Text variant="caption" style={styles.liveBadgeText}>Live</Text>
-                  </View>
-                ) : null}
+              <View style={styles.sosBody}>
+                <Text variant="label">Emergency during a delivery?</Text>
+                <Text variant="bodySmall" style={styles.sosSubtext}>
+                  Accidents or safety threats — call the operations team now.
+                </Text>
               </View>
-              <Text variant="caption" style={{ color: colors.textMuted }}>
-                Avg. wait time: {waitLabel}
-              </Text>
             </View>
-            <PressableScale
-              onPress={() => feedback.info('Connecting you to a live agent…', 'Agent Desk')}
-              style={styles.chatBtn}
-            >
-              <Text variant="caption" style={styles.chatBtnText}>Chat</Text>
-            </PressableScale>
-          </View>
-        </PartnerCard>
+            <Button
+              title="Call operations"
+              onPress={() => Linking.openURL(`tel:${data.sos_hotline}`)}
+              style={{ marginTop: spacing.md }}
+            />
+          </PartnerCard>
+        ) : null}
 
         <Text variant="label" style={styles.sectionLabel}>Select Support Category</Text>
         <ScrollView

@@ -47,7 +47,7 @@ export function useRiderLocationBroadcast(active: boolean) {
       inFlightRef.current = true;
       try {
         const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
+          accuracy: Location.Accuracy.BestForNavigation,
         });
         if (cancelled) return;
         await postFix(pos);

@@ -9,7 +9,7 @@ import { LoginCodeCard } from '@/components/LoginCodeCard';
 import { AsyncView, ReasonModal } from '@/ui/kit';
 
 type Tab = 'overview' | 'active' | 'history' | 'bank';
-type ActionModal = 'suspend' | 'reactivate' | null;
+type ActionModal = 'suspend' | 'reactivate' | 'delete' | null;
 
 function tabList(partner: PartnerDetail) {
   const activeCount = partner.active_order ? 1 : 0;
@@ -47,7 +47,7 @@ function deliveryStatusPill(status: string) {
   return <span className="pp-status-warn">{status.replace(/_/g, ' ')}</span>;
 }
 
-function DeliveryTable({ rows, showAll, compact, showViewAll }: { rows: DeliveryRow[]; showAll?: boolean; compact?: boolean; showViewAll?: number }) {
+function DeliveryTable({ rows, showAll, compact, showViewAll, onViewAll }: { rows: DeliveryRow[]; showAll?: boolean; compact?: boolean; showViewAll?: number; onViewAll?: () => void }) {
   const data = showAll ? rows : rows.slice(0, 5);
   const cols = compact ? 4 : 5;
   return (
@@ -81,7 +81,7 @@ function DeliveryTable({ rows, showAll, compact, showViewAll }: { rows: Delivery
       </table>
       {showViewAll != null && rows.length > 5 && (
         <div style={{ textAlign: 'right', marginTop: 10 }}>
-          <button type="button" className="link-btn">View All {showViewAll} Orders</button>
+          <button type="button" className="link-btn" onClick={onViewAll}>View All {showViewAll} Orders</button>
         </div>
       )}
     </>
@@ -144,6 +144,16 @@ export function PartnerProfile() {
     try { setP(await fn()); } catch (e) { setError(e instanceof Error ? e.message : 'Failed'); throw e; }
   };
 
+  const signOut = async () => {
+    if (!window.confirm('Sign this partner out of the app on every phone? They will need a new login code to sign in.')) return;
+    setError(null);
+    try {
+      const r = await api.signOutPartner(id);
+      window.alert(`Signed out of ${r.sessions_revoked} device(s).`);
+      load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Sign out failed'); }
+  };
+
   const saveNote = async () => {
     const text = noteText.trim();
     if (!text) return;
@@ -180,6 +190,8 @@ export function PartnerProfile() {
               <div className="pp-title-actions">
                 <button type="button" className="btn secondary sm" onClick={() => navigate(`/partners/${id}/edit`)}>Edit Partner</button>
                 <button type="button" className="btn primary sm" onClick={() => navigate('/salary')}>Salary invoices</button>
+                <button type="button" className="btn secondary sm" onClick={signOut} title="Sign the partner out of the app on every phone">Sign out devices</button>
+                <button type="button" className="btn danger sm" onClick={() => setActionModal('delete')}>Delete</button>
                 {partner.account_active ? (
                   <button type="button" className="btn outline-danger sm" onClick={() => setActionModal('suspend')}>Suspend</button>
                 ) : (
@@ -244,7 +256,7 @@ export function PartnerProfile() {
                     <SalaryBankCard partner={partner} onEdit={() => navigate(`/partners/${id}/edit`)} />
                     <div className="pp-section-card">
                       <div className="pp-section-head"><h3>Recent Delivery Assignments</h3><button type="button" className="link-btn" onClick={() => setTab('history')}>View All {partner.total_deliveries} Orders</button></div>
-                      <DeliveryTable rows={partner.delivery_history.length ? partner.delivery_history : partner.recent_deliveries} showViewAll={partner.total_deliveries} />
+                      <DeliveryTable rows={partner.delivery_history.length ? partner.delivery_history : partner.recent_deliveries} showViewAll={partner.total_deliveries} onViewAll={() => setTab('history')} />
                     </div>
                   </>
                 )}
@@ -322,6 +334,17 @@ export function PartnerProfile() {
 
       {actionModal === 'suspend' && (
         <ReasonModal title="Suspend partner" confirmLabel="Suspend" onConfirm={(r) => act(() => api.suspend(id, r))} onClose={() => setActionModal(null)} />
+      )}
+      {actionModal === 'delete' && p && (
+        <ReasonModal
+          title={`Delete ${p.full_name}?`}
+          description="The partner is signed out everywhere and can never sign in again. Their phone number is released so it can be used for a new account. Delivery and salary history are kept."
+          confirmLabel="Delete partner"
+          danger
+          confirmPhrase={p.full_name}
+          onConfirm={async (r) => { await api.deletePartner(id, r); navigate('/partners'); }}
+          onClose={() => setActionModal(null)}
+        />
       )}
       {actionModal === 'reactivate' && (
         <ReasonModal title="Reactivate partner" confirmLabel="Reactivate" onConfirm={(r) => act(() => api.reactivate(id, r))} onClose={() => setActionModal(null)} />

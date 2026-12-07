@@ -1,9 +1,9 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from '@/components/ui/Text';
 import { config } from '@/config';
 import { useGoogleMapsScript } from '@/hooks/useGoogleMapsScript.web';
-import { osmEmbedUrl, type LatLng } from '@/lib/map-route';
+import type { LatLng } from '@/lib/map-route';
 import type { NativeMapMarker } from './native-delivery-map.types';
 
 declare const google: {
@@ -21,22 +21,6 @@ declare const google: {
   };
 };
 
-type MapSource = 'google' | 'osm';
-
-function OsmMapFrame({ url }: { url: string }) {
-  return createElement('iframe', {
-    title: 'Delivery map',
-    src: url,
-    style: {
-      border: 0,
-      width: '100%',
-      height: '100%',
-      display: 'block',
-    },
-    loading: 'lazy',
-    referrerPolicy: 'no-referrer-when-downgrade',
-  });
-}
 
 function markerIcon(color: string, scale = 9) {
   return {
@@ -179,37 +163,31 @@ export function GoogleDeliveryMap({
   style?: StyleProp<ViewStyle>;
   onMapReady?: (fit: () => void) => void;
 }) {
-  const [source, setSource] = useState<MapSource>(config.mapApiKey.trim() ? 'google' : 'osm');
+  const [failed, setFailed] = useState<string | null>(null);
 
   const points = useMemo(() => {
     const pts = [...route, ...markers.map((m) => ({ lat: m.lat, lng: m.lng }))];
     return pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
   }, [route, markers]);
 
-  const embedUrl = useMemo(() => osmEmbedUrl(points), [points]);
-  const usingOsm = source === 'osm' || !config.mapApiKey.trim();
-
   if (!points.length) return null;
 
   return (
     <View style={[styles.wrap, style]}>
-      {usingOsm ? (
-        <OsmMapFrame url={embedUrl} />
+      {failed || !config.mapApiKey.trim() ? (
+        <View style={styles.loading}>
+          <Text variant="caption" style={styles.loadingText}>
+            {failed ?? 'Google Maps key missing in this build'}
+          </Text>
+        </View>
       ) : (
         <InteractiveGoogleMap
           route={route}
           markers={markers}
           apiKey={config.mapApiKey}
-          onFailed={() => setSource('osm')}
+          onFailed={() => setFailed('Google Maps could not load — check the key allows this site')}
           onMapReady={onMapReady}
         />
-      )}
-      {usingOsm && (
-        <View style={styles.banner} pointerEvents="none">
-          <Text variant="caption" style={styles.bannerText}>
-            OpenStreetMap fallback — enable Maps JavaScript API for localhost on your Google key
-          </Text>
-        </View>
       )}
       <View style={styles.tint} pointerEvents="none" />
     </View>
@@ -221,16 +199,4 @@ const styles = StyleSheet.create({
   tint: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(91,61,245,0.03)' },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   loadingText: { color: '#6B7280' },
-  banner: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    right: 8,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    zIndex: 2,
-  },
-  bannerText: { color: '#6B7280', textAlign: 'center', fontSize: 11 },
 });

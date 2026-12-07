@@ -1,11 +1,13 @@
 /** Keeps rider GPS flowing to ops while the partner app is open and online. */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api } from '@/api/client';
+import { api, ApiError } from '@/api/client';
 import { useAuth } from '@/auth/auth-context';
 import { config } from '@/config';
 import {
+  lastBackgroundPost,
   startRiderBackgroundLocation,
   stopRiderBackgroundLocation,
+  type BackgroundPostResult,
 } from '@/lib/background-location';
 import { useRiderLocationBroadcast, type LocationStatus } from '@/lib/rider-location';
 
@@ -29,6 +31,7 @@ export function RiderLiveLocation({ children }: { children?: ReactNode }) {
   // True once background updates are actually running, so we don't also post
   // from the foreground interval (avoids double-posting every tick).
   const [backgroundActive, setBackgroundActive] = useState(false);
+  const [bgLast, setBgLast] = useState<BackgroundPostResult | null>(null);
   const isOnline = !!token && isApproved && online;
 
   useEffect(() => {
@@ -39,9 +42,12 @@ export function RiderLiveLocation({ children }: { children?: ReactNode }) {
       try {
         const me = await api.me();
         if (!cancelled) setOnline(me.rider_profile?.is_online ?? false);
-      } catch {
-        if (!cancelled) setOnline(false);
+      } catch (err) {
+        // Only a real auth failure means "not online". A network blip must
+        // not stop background tracking — keep the last known state.
+        if (!cancelled && err instanceof ApiError && err.status === 401) setOnline(false);
       }
+      if (!cancelled) setBgLast(await lastBackgroundPost());
     };
 
     void refresh();
@@ -70,7 +76,10 @@ export function RiderLiveLocation({ children }: { children?: ReactNode }) {
   // Foreground broadcaster runs only when the background service isn't handling
   // it — i.e. web, Expo Go, or when the "Always" permission was denied.
   const bgActive = isOnline && backgroundActive;
-  const { status, lastError } = useRiderLocationBroadcast(isOnline && !bgActive);
+  const fg = useRiderLocationBroadcast(isOnline && !bgActive);
+  const bg = backgroundStatus(bgActive, bgLast);
+  const status = bgActive ? bg.status : fg.status;
+  const lastError = bgActive ? bg.lastError : fg.lastError;
   const value = useMemo(() => ({ status, lastError }), [status, lastError]);
 
   return (
@@ -78,4 +87,15 @@ export function RiderLiveLocation({ children }: { children?: ReactNode }) {
       {children}
     </RiderLocationContext.Provider>
   );
+}
+
+/** Status of the background task from its latest recorded post. */
+function backgroundStatus(
+  active: boolean,
+  last: BackgroundPostResult | null,
+): { status: LocationStatus; lastError: string | null } {
+  if (!active) return { status: 'idle', lastError: null };
+  // No post recorded in the last 2 minutes: still waiting for the first fix.
+  if (!last || Date.now() - last.at > 120_000) return { status: 'requesting', lastError: null };
+  return last.ok ? { status: 'tracking', lastError: null } : { status: 'error', lastError: last.error ?? 'Location update failed' };
 }

@@ -140,3 +140,42 @@ eas env:create --environment development --name EXPO_PUBLIC_MAP_API_KEY --value 
 readable from the installed APK/IPA. Protect it in Google Cloud Console by
 restricting it to the Android package + signing SHA-1 and the iOS bundle id, and
 to the Maps APIs only.
+
+## Partner app sessions
+
+Partners stay signed in until they tap **Log out** or uninstall the app. The
+backend issues a short-lived access token (`ACCESS_TOKEN_EXPIRE_MINUTES`, 24 h)
+plus a refresh token on login; the app renews the access token automatically
+(`POST /api/v1/auth/refresh`). Network errors never sign a partner out.
+Suspending a partner revokes all of their sessions; logging out revokes that
+device's session (`POST /api/v1/auth/logout`). Tokens are stored in the phone's
+secure keystore.
+
+## Partner GPS
+
+While online, the app runs a background location service (Android foreground
+service with a persistent notification) that posts a fix every
+`EXPO_PUBLIC_LOCATION_INTERVAL_MS` even when the partner is stationary. The
+partner must grant location **"Allow all the time"**; if they only allow
+"while using the app", the app falls back to posting while it is open.
+Background tracking needs a development or production build (not Expo Go).
+
+## Google Maps (only map provider)
+
+App, admin and routes all use Google; there is no other map or routing provider.
+
+| Where | Key | Google APIs to enable |
+|---|---|---|
+| Rider app | `EXPO_PUBLIC_MAP_API_KEY` (`mobile/.env` or EAS env) | Maps SDK for Android, Maps SDK for iOS |
+| Admin panel | `VITE_GOOGLE_MAPS_KEY` (build time) | Maps JavaScript API, **Directions API** |
+| Backend | `GOOGLE_MAPS_API_KEY` | Routes API, Places API, **Geocoding API** |
+
+Admin routes (order page and live fleet map) use the Google **Directions API**
+in the browser: one request per partner with the pickup and every drop as
+waypoints, traffic-aware ETAs per stop, cached for 60 s. Drop-offs that arrive
+without coordinates are geocoded once by the backend (Geocoding API, biased to
+the kitchen's area) and stored on the order.
+
+Production and preview app builds refuse to build without the map key. Routes
+are re-fetched only after the rider moves >50 m to limit Routes API cost. GPS
+uses navigation-grade accuracy (`BestForNavigation`).

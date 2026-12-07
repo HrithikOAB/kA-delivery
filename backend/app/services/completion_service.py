@@ -43,12 +43,10 @@ def capture_completion_metrics(
         base = delivery.earning_cents - surge
         delivery.surge_multiplier = round(1 + surge / base, 1) if base > 0 else 1.0
 
-    delivery.estimated_minutes = max(15, int(12 + (dist or 0) * 3.5))
+    # Real trip time only (pickup -> delivered); no estimated stand-in.
     if delivery.picked_up_at and delivery.delivered_at:
         delta = delivery.delivered_at - delivery.picked_up_at
         delivery.active_minutes = max(1, int(delta.total_seconds() // 60))
-    elif not delivery.active_minutes:
-        delivery.active_minutes = delivery.estimated_minutes
 
 
 def build_completion_summary(
@@ -59,12 +57,10 @@ def build_completion_summary(
 ) -> dict:
     dist = delivery.distance_km if delivery.distance_km is not None else _distance_km(delivery, order, mess)
     dist_val = dist or 0.0
-    active = delivery.active_minutes or 18
-    estimated = delivery.estimated_minutes or max(15, int(12 + dist_val * 3.5))
-    faster = max(0, estimated - active)
+    active = delivery.active_minutes
     total = delivery.earning_cents + delivery.tip_cents
-    customer_name = customer.full_name if customer else "Customer"
-    first_name = customer_name.split()[0] if customer_name else "Customer"
+    customer_name = customer.full_name if customer else ""
+    first_name = customer_name.split()[0] if customer_name else ""
     surge_label = f"{delivery.surge_multiplier}x" if delivery.surge_multiplier > 1.0 else None
     hub = area_from_address(order.address_text)
 
@@ -74,16 +70,16 @@ def build_completion_summary(
         "ticket_ref": order_ref(order),
         "status": delivery.status.value,
         "status_label": "Delivered",
-        "mess_name": mess.name if mess else "Kitchen",
+        "mess_name": mess.name if mess else "",
         "mess_verified": bool(mess),
         "dropoff_area": hub,
         "address_text": order.address_text,
         "customer_name": customer_name,
         "total_earned_cents": total,
-        "wallet_credited": True,
+        "wallet_credited": False,
         "active_minutes": active,
-        "estimated_minutes": estimated,
-        "minutes_faster": faster,
+        "estimated_minutes": None,
+        "minutes_faster": 0,
         "rider_rating": delivery.rider_rating,
         "rating_comment": delivery.rating_comment,
         "distance_km": dist,
