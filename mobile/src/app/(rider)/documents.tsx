@@ -2,7 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, ApiError } from '@/api/client';
@@ -114,6 +114,7 @@ export default function Documents() {
   const router = useRouter();
   const { refreshSession, isApproved, logout } = useAuth();
   const feedback = useFeedback();
+  const openedWhileApproved = useRef(isApproved);
   const [v, setV] = useState<VerificationStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -124,7 +125,9 @@ export default function Documents() {
       setV(data);
       setError(null);
       await refreshSession();
-      if (data.approval_status === 'approved' && data.can_go_online) {
+      // Only leave automatically when this screen was the approval gate; an approved
+      // partner who opened "Documents & Licenses" from Profile stays here.
+      if (!openedWhileApproved.current && data.approval_status === 'approved' && data.can_go_online) {
         router.replace('/(rider)/' as never);
       }
     } catch (err) {
@@ -204,6 +207,8 @@ export default function Documents() {
 
   const isEditMode = EDIT_MODE_STATUSES.includes(v.approval_status);
   const showHero = STATUS_VIEW_STATUSES.includes(v.approval_status) || v.documents.length > 0;
+  // Partners added by operations are approved without in-app uploads.
+  const verifiedPct = v.approval_status === 'approved' ? 100 : Math.min(100, Math.max(0, v.verified_pct));
   const uploadedByType = new Map(v.documents.map((d) => [d.doc_type, d]));
   const missingDocs = DOC_TYPES.filter((d) => !uploadedByType.has(d.key));
   const uploadedDocs = v.documents.filter((d) => DOC_META.has(d.doc_type as DocKey));
@@ -262,14 +267,14 @@ export default function Documents() {
             <Text variant="bodySmall" style={styles.heroSubtitle}>{v.status_subtitle}</Text>
 
             <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${Math.min(100, Math.max(0, v.verified_pct))}%` }]} />
+              <View style={[styles.progressFill, { width: `${verifiedPct}%` }]} />
             </View>
 
             <View style={styles.heroFooter}>
               <Text variant="caption" style={{ color: colors.textMuted }}>
                 Submitted: {v.submitted_label || '—'}
               </Text>
-              <Text variant="label" style={{ color: colors.text }}>{v.verified_pct}% Verified</Text>
+              <Text variant="label" style={{ color: colors.text }}>{verifiedPct}% Verified</Text>
             </View>
           </PartnerCard>
         ) : null}

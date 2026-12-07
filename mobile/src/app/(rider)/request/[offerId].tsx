@@ -24,11 +24,26 @@ export default function DeliveryRequest() {
   const tabBarHeight = useTabBarHeight();
   const [offer, setOffer] = useState<OfferDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const feedback = useFeedback();
 
   useEffect(() => {
-    void api.offerDetail(Number(offerId)).then(setOffer).catch(() => setOffer(null));
+    void api
+      .offerDetail(Number(offerId))
+      .then(setOffer)
+      .catch((err) => {
+        // Expired, taken by another partner, or offline: never leave the
+        // partner on an endless "Loading offer…" spinner.
+        setOffer(null);
+        setLoadError(
+          err instanceof ApiError && err.status === 404
+            ? 'This delivery is no longer available. It may have expired or been assigned to another partner.'
+            : err instanceof ApiError
+              ? err.message
+              : 'Could not load this delivery. Check your connection.',
+        );
+      });
   }, [offerId]);
 
   const firstStop = offer?.stops?.[0];
@@ -89,7 +104,21 @@ export default function DeliveryRequest() {
   const reducedItems = items.reduce((n, i) => n + i.quantity, 0);
   const itemCount = summary?.item_count ?? reducedItems ?? offer?.order_count ?? 0;
   const isPrepaid = summary?.is_prepaid ?? firstStop?.payment_method?.toLowerCase() !== 'cod';
-  if (!offer) return <Loading label="Loading offer…" />;
+  if (!offer && loadError) {
+    return (
+      <View style={styles.screen}>
+        <FlowScreenHeader title="New delivery" showLogo />
+        <ErrorState
+          title="Delivery unavailable"
+          message={loadError}
+          variant="page"
+          actionLabel="Back to home"
+          onAction={() => router.replace('/(rider)' as never)}
+        />
+      </View>
+    );
+  }
+  if (!offer) return <Loading label="Loading delivery…" />;
 
   const accept = async () => {
     setBusy(true);

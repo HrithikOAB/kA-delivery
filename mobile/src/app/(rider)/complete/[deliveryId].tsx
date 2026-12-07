@@ -3,7 +3,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, ApiError } from '@/api/client';
 import type { Batch, DeliveryCompletion, DeliveryHandover } from '@/api/types';
 import { ErrorState } from '@/components/ErrorState';
@@ -233,6 +232,9 @@ export default function CompleteDelivery() {
 
   const stop = batch?.stops.find((s) => s.delivery_id === Number(deliveryId));
 
+  const [loaded, setLoaded] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
   useEffect(() => {
     const id = Number(deliveryId);
     void (async () => {
@@ -240,25 +242,31 @@ export default function CompleteDelivery() {
         const b = await api.riderActive();
         setBatch(b);
         const activeStop = b?.stops.find((s) => s.delivery_id === id);
-        if (activeStop?.status === 'delivered') {
-          setCompletion(await api.deliveryCompletion(id));
-        } else if (b && activeStop) {
+        if (activeStop && activeStop.status !== 'delivered') {
           const h = await api.deliveryHandover(id);
           setHandover(h);
           setPhotoName(h.photo_name);
-        } else if (!b) {
+        } else {
+          // Delivered already, or not part of the current trip (e.g. opened from History).
           try {
             setCompletion(await api.deliveryCompletion(id));
           } catch {
-            // not yet completed
+            // Not completed and not active: shown as "not available" below.
           }
         }
-        setLoadError(null);
       } catch (err) {
-        setLoadError(err instanceof ApiError ? err.message : 'Could not load delivery');
+        setLoadError(err instanceof ApiError ? err.message : 'Could not load delivery. Check your connection.');
+      } finally {
+        setLoaded(true);
       }
     })();
-  }, [deliveryId]);
+  }, [deliveryId, reloadKey]);
+
+  const retry = () => {
+    setLoaded(false);
+    setLoadError(null);
+    setReloadKey((k) => k + 1);
+  };
 
   const addPhoto = async () => {
     if (!stop) return;
@@ -315,28 +323,37 @@ export default function CompleteDelivery() {
     );
   }
 
-  if (!batch && !loadError) return <Loading label="Loading delivery…" />;
-  if (!batch && loadError) {
-    return <ErrorState message={loadError} variant="page" onRetry={() => api.riderActive().then(setBatch)} />;
-  }
-  if (!batch) {
+  if (!loaded) return <Loading label="Loading delivery…" />;
+  if (loadError) {
     return (
-      <SafeAreaView style={styles.screen}>
-        <Text variant="h3" style={{ padding: spacing.lg }}>Delivery not found</Text>
-        <Button title="Back to Home" onPress={() => router.replace('/(rider)' as never)} style={{ marginHorizontal: spacing.lg }} />
-      </SafeAreaView>
+      <View style={styles.screen}>
+        <FlowScreenHeader title="Delivery" showLogo onBack={() => router.replace('/(rider)' as never)} />
+        <ErrorState message={loadError} variant="page" onRetry={retry} />
+      </View>
     );
   }
   if (!stop) {
     return (
-      <SafeAreaView style={styles.screen}>
-        <Text variant="h3" style={{ padding: spacing.lg }}>Delivery not found</Text>
-        <Button title="Back" onPress={() => router.back()} style={{ marginHorizontal: spacing.lg }} />
-      </SafeAreaView>
+      <View style={styles.screen}>
+        <FlowScreenHeader title="Delivery" showLogo onBack={() => router.replace('/(rider)' as never)} />
+        <ErrorState
+          title="Delivery not available"
+          message="This delivery is not part of your current trip. It may have been reassigned or cancelled."
+          variant="page"
+          actionLabel="Back to home"
+          onAction={() => router.replace('/(rider)' as never)}
+        />
+      </View>
     );
   }
-
-  if (!handover) return <Loading label="Loading handover…" />;
+  if (!handover) {
+    return (
+      <View style={styles.screen}>
+        <FlowScreenHeader title="Delivery" showLogo onBack={() => router.replace('/(rider)' as never)} />
+        <ErrorState message="Could not load this delivery's details." variant="page" onRetry={retry} />
+      </View>
+    );
+  }
 
   return (
     <HandoverForm

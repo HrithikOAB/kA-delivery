@@ -8,11 +8,15 @@ export function ErrorState({
   onRetry,
   variant = 'inline',
   title,
+  actionLabel,
+  onAction,
 }: {
   message: string;
   onRetry?: () => void;
   variant?: 'inline' | 'page';
   title?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }) {
   if (variant === 'inline') {
     return <FeedbackBanner severity="error" message={message} title={title} />;
@@ -23,6 +27,9 @@ export function ErrorState({
       <FeedbackBanner severity="error" message={message} title={title ?? 'Something went wrong'} />
       {onRetry ? (
         <Button title="Try Again" onPress={onRetry} variant="secondary" fullWidth={false} style={{ marginTop: spacing.lg }} />
+      ) : null}
+      {onAction && actionLabel ? (
+        <Button title={actionLabel} onPress={onAction} fullWidth={false} style={{ marginTop: spacing.md }} />
       ) : null}
     </View>
   );
