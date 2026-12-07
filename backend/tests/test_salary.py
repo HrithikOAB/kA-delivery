@@ -88,4 +88,3 @@ def test_removed_wallet_and_self_slot_endpoints(client, rider_token):
     assert client.get("/api/v1/rider/wallet", headers=h).status_code == 404
     assert client.post("/api/v1/rider/wallet/withdraw", headers=h, json={"amount_cents": 1}).status_code == 404
     assert client.put("/api/v1/rider/slots", headers=h, json={"slot_ids": []}).status_code == 405
-    assert client.post("/api/v1/auth/rider/otp/request", json={"phone": "+919876543210"}).status_code == 404

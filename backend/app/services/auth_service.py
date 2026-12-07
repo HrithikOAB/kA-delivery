@@ -312,6 +312,21 @@ def _get_by_phone(db: Session, phone: str) -> User | None:
     return users[0]
 
 
+def check_rider_can_request_code(db: Session, phone: str) -> User:
+    """Validate a partner phone for the legacy "request OTP" step.
+
+    Creates no code: the partner signs in with a code issued by ops.
+    """
+    if not _normalize_phone(phone):
+        raise AuthError("Phone number is required")
+    user = _get_by_phone(db, phone)
+    if user is None or not user.has_role(UserRole.rider):
+        raise AuthError("No delivery partner account found for this phone number")
+    if not user.is_active:
+        raise AuthError("Account is disabled")
+    return user
+
+
 def verify_rider_otp(db: Session, phone: str, code: str) -> tuple[User, Token]:
     phone = _normalize_phone(phone)
     user = _get_by_phone(db, phone)

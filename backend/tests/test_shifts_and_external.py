@@ -464,3 +464,32 @@ def test_partners_list_survives_missing_timezone_db(client, monkeypatch):
     assert client.get("/api/v1/admin/partners?limit=200", headers=_auth(atok)).status_code == 200
     assert client.get("/api/v1/admin/overview", headers=_auth(atok)).status_code == 200
     assert str(shift_service.local_now().utcoffset()) == "5:30:00"
+
+
+def test_legacy_otp_request_step_works_with_admin_code(client):
+    """Installed app builds call /otp/request before the code screen.
+
+    It must succeed for a partner without creating or revealing a code, and must
+    not void the code ops already issued.
+    """
+    from app.database import SessionLocal
+    from app.models.user import User
+
+    atok = _admin(client)
+    with SessionLocal() as db:
+        rider = db.query(User).filter(User.email == "rider@digimess.app").one()
+        rid, phone = rider.id, rider.phone
+    code = client.post(f"/api/v1/admin/partners/{rid}/login-code", headers=_auth(atok)).json()["code"]
+
+    # The app sends +91 plus the 10 digits the partner typed.
+    ten = phone.replace(" ", "")[-10:]
+    req = client.post("/api/v1/auth/rider/otp/request", json={"phone": f"+91{ten}"})
+    assert req.status_code == 200, req.text
+    assert req.json() == {"sent": True, "dev_code": None}
+
+    ok = client.post("/api/v1/auth/rider/otp/verify", json={"phone": f"+91{ten}", "code": code})
+    assert ok.status_code == 200, ok.text
+
+    unknown = client.post("/api/v1/auth/rider/otp/request", json={"phone": "+919999999999"})
+    assert unknown.status_code == 400
+    assert "No delivery partner" in unknown.json()["detail"]
