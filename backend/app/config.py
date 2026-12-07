@@ -70,6 +70,14 @@ class Settings(BaseSettings):
     # location or gone online) within this window. Covers force-closed apps that
     # never send /rider/offline — they age out instead of showing online forever.
     online_heartbeat_timeout_seconds: int = 900  # 15 minutes
+
+    # --- Stuck deliveries (partner went silent mid-trip) ---
+    # Accepted but not picked up + partner silent this long: back to the pool.
+    stuck_release_unpicked_minutes: int = 15
+    # Picked up + partner silent this long: raise a "stuck delivery" issue for ops.
+    stuck_alert_picked_minutes: int = 30
+    # Partner silent this long with any trip: take it off them and hold it for ops.
+    stuck_hard_limit_hours: int = 12
     location_distance_threshold_meters: float = 30.0
     # Markers grey out after this many seconds without a fresh fix. Kept well
     # above the 5s post interval so brief network gaps don't drop live markers.

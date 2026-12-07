@@ -1,7 +1,7 @@
 /** Active delivery — map + drop-off bottom sheet (design-matched). */
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { api, ApiError } from '@/api/client';
 import type { Batch, DeliveryStop } from '@/api/types';
@@ -31,18 +31,30 @@ export default function ActiveDelivery() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const hadTrip = useRef(false);
+
   const load = useCallback(async () => {
     try {
-      setBatch(await api.riderActive());
+      const next = await api.riderActive();
+      if (!next && hadTrip.current) {
+        // The trip vanished while this screen was open: ops took it back.
+        hadTrip.current = false;
+        feedback.warning('Operations took this delivery off your account. Call your operations team if you still have the food.', 'Delivery reassigned');
+        router.replace('/(rider)/' as never);
+        return;
+      }
+      hadTrip.current = !!next;
+      setBatch(next);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not load delivery');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [feedback, router]);
 
   useFocusEffect(useCallback(() => {
+    hadTrip.current = false; // only react to a trip vanishing while this screen is open
     void load();
     const t = setInterval(load, config.locationIntervalMs);
     return () => clearInterval(t);

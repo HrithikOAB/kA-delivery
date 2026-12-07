@@ -284,6 +284,12 @@ class OrderAssignment(BaseModel):
     batch_status: str | None = None
     offer_pending: bool = False
     offered_rider_id: int | None = None
+    # Partner presence while on the job (stuck-delivery controls).
+    partner_last_seen_at: datetime | None = None
+    partner_silent_minutes: int | None = None
+    # Picked up, then taken off a silent partner and held for ops.
+    on_hold: bool = False
+    held_from_rider_name: str | None = None
 
 
 class OrderDetailOut(OrderSummaryOut):

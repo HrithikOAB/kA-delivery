@@ -93,9 +93,12 @@ export function ReasonModal({
   description,
   danger,
   confirmPhrase,
+  children,
   onConfirm,
   onClose,
 }: {
+  /** Extra controls shown above the reason field. */
+  children?: ReactNode;
   title: string;
   confirmLabel: string;
   requireReason?: boolean;
@@ -129,6 +132,7 @@ export function ReasonModal({
         <h3>{title}</h3>
         {description && <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{description}</p>}
         {err && <div className="alert alert-red">{err}</div>}
+        {children}
         {(requireReason ?? true) && (
           <div className="field">
             <label>Reason (recorded in the audit log)</label>

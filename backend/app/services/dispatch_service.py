@@ -153,6 +153,9 @@ def _rider_is_assignable(db: Session, rider: User, batch: DeliveryBatch) -> bool
     ).scalar_one_or_none()
     if busy is not None:
         return False
+    # Declined this batch, or it was taken off them by ops.
+    if any(o.rider_id == rider.id and o.status == OfferStatus.rejected for o in batch.offers):
+        return False
     mess = db.get(Mess, batch.mess_id)
     if (
         profile.last_lat is not None

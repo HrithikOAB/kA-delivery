@@ -1,7 +1,7 @@
 /** Pickup screen — merchant collection flow (design-matched). */
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Image } from 'expo-image';
 import {
   Linking,
@@ -40,9 +40,18 @@ export default function OrderPickup() {
   const [loading, setLoading] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const hadTrip = useRef(false);
+
   const load = useCallback(async () => {
     try {
       const batch = await api.riderActive();
+      if (!batch && hadTrip.current) {
+        // The trip vanished while this screen was open: ops took it back.
+        hadTrip.current = false;
+        feedback.warning('Operations took this delivery off your account. Call your operations team if you still have the food.', 'Delivery reassigned');
+        router.replace('/(rider)/' as never);
+        return;
+      }
       if (!batch || batch.status !== 'assigned') {
         router.replace('/(rider)/active' as never);
         return;
@@ -52,6 +61,7 @@ export default function OrderPickup() {
         router.replace('/(rider)/active' as never);
         return;
       }
+      hadTrip.current = true;
       setDeliveryId(stop.delivery_id);
       const pickup = await api.pickupDetail(stop.delivery_id);
       setDetail(pickup);
@@ -61,9 +71,10 @@ export default function OrderPickup() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [feedback, router]);
 
   useFocusEffect(useCallback(() => {
+    hadTrip.current = false; // only react to a trip vanishing while this screen is open
     void load();
     const t = setInterval(() => { void load(); }, config.locationIntervalMs);
     return () => clearInterval(t);

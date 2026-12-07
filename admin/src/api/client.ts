@@ -31,6 +31,8 @@ import type {
   SalaryList,
   ShiftSlot,
   ShiftSlotPayload,
+  StuckList,
+  PartnerTrip,
   Token,
 } from '@/api/types';
 
@@ -210,6 +212,16 @@ export const api = {
     request<{ sessions_revoked: number }>(`/admin/partners/${riderId}/sign-out`, { method: 'POST' }),
   deletePartner: (riderId: number, reason: string) =>
     request<void>(`/admin/partners/${riderId}/delete`, { method: 'POST', body: { reason } }),
+
+  // Stuck deliveries (partner went silent mid-trip)
+  stuckDeliveries: () => request<StuckList>('/admin/deliveries/stuck'),
+  forceDeliver: (orderId: number, reason: string, creditPartner = true) =>
+    request<OrderDetail>(`/admin/orders/${orderId}/force-deliver`, { method: 'POST', body: { reason, credit_partner: creditPartner } }),
+  releaseOrder: (orderId: number, reason: string) =>
+    request<OrderDetail>(`/admin/orders/${orderId}/release`, { method: 'POST', body: { reason } }),
+  partnerActiveTrips: (riderId: number) => request<PartnerTrip[]>(`/admin/partners/${riderId}/active-trips`),
+  clearPartnerTrips: (riderId: number, reason: string) =>
+    request<{ released_order_ids: number[] }>(`/admin/partners/${riderId}/clear-active`, { method: 'POST', body: { reason } }),
 
   // Order lifecycle
   cancelOrder: (orderId: number, reason: string) =>

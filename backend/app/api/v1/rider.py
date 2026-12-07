@@ -57,6 +57,7 @@ from app.services import (
     pricing_service,
     salary_service,
     shift_service,
+    stuck_delivery_service,
     verification_service,
     support_service,
 )
@@ -192,6 +193,7 @@ def _active_batch(db: Session, rider_id: int) -> DeliveryBatch | None:
 def go_online(user: User = Depends(require_approved_rider), db: Session = Depends(get_db)):
     # Shift slots: a rider can only be online inside a selected slot.
     shift_service.ensure_can_go_online(db, user.id)
+    stuck_delivery_service.sweep(db)
     window = shift_service.rider_current_window(db, user.id)
     if window is not None and user.rider_profile is not None:
         user.rider_profile.shift_auto_online_key = window.key

@@ -392,8 +392,10 @@ async def run_scheduler() -> None:  # pragma: no cover - background loop
             with SessionLocal() as db:
                 tick(db)
                 # Shift auto-online may have unlocked pending dispatches.
-                from app.services import dispatch_service
+                from app.services import dispatch_service, stuck_delivery_service
 
+                # Free trips held by partners who went silent, before re-dispatching.
+                stuck_delivery_service.sweep(db)
                 dispatch_service.retry_pending_dispatches(db)
                 db.commit()
         except Exception:

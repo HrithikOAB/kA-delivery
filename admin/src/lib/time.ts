@@ -23,3 +23,10 @@ export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   return parseApiDate(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
+
+/** "45 min", "5 hours", "3 days" — how long a partner has been silent. */
+export function formatSilence(minutes: number): string {
+  if (minutes >= 2 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} days`;
+  if (minutes >= 120) return `${Math.floor(minutes / 60)} hours`;
+  return `${minutes} min`;
+}

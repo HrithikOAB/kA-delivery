@@ -1,4 +1,4 @@
-import { parseApiDate } from '@/lib/time';
+import { formatSilence, parseApiDate } from '@/lib/time';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/client';
@@ -299,6 +299,45 @@ function AssignmentPanel({ order, onChanged }: { order: OrderDetail; onChanged: 
 
 const PICKED_UP_STATUSES = ['picked_up', 'delivering', 'delivered'];
 
+/** After pickup: mark delivered on the partner's behalf, or take the order back. */
+function StuckActions({ order, onChanged, partnerName }: { order: OrderDetail; onChanged: () => void; partnerName: string | null }) {
+  const [modal, setModal] = useState<'deliver' | 'release' | null>(null);
+  const [credit, setCredit] = useState(true);
+  const who = partnerName ?? 'the partner';
+  return (
+    <>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn sm" onClick={() => setModal('deliver')}>Mark delivered</button>
+        <button className="btn danger sm" onClick={() => setModal('release')}>Take back from partner</button>
+      </div>
+      {modal === 'deliver' && (
+        <ReasonModal
+          title="Mark this order delivered?"
+          description={`Use this when the customer received the food but ${who}'s app never confirmed it. The order closes and ${who} is free for new orders.`}
+          confirmLabel="Mark delivered"
+          onConfirm={async (r) => { await api.forceDeliver(order.order_id, r, credit); onChanged(); }}
+          onClose={() => setModal(null)}
+        >
+          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 8, fontSize: 13, margin: '4px 0 12px', cursor: 'pointer' }}>
+            <input type="checkbox" style={{ width: 'auto', margin: 0 }} checked={credit} onChange={(e) => setCredit(e.target.checked)} />
+            Count this delivery for {who}
+          </label>
+        </ReasonModal>
+      )}
+      {modal === 'release' && (
+        <ReasonModal
+          title="Take this order back?"
+          description={`${who} is removed from the order and notified. The order goes back to "ready" and is offered to another partner (not ${who}). Make sure the mess can hand over the food again.`}
+          confirmLabel="Take back & reassign"
+          danger
+          onConfirm={async (r) => { await api.releaseOrder(order.order_id, r); onChanged(); }}
+          onClose={() => setModal(null)}
+        />
+      )}
+    </>
+  );
+}
+
 function KaAssign({ order, onChanged }: { order: OrderDetail; onChanged: () => void }) {
   const [data, setData] = useState<CandidateRider[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -310,9 +349,10 @@ function KaAssign({ order, onChanged }: { order: OrderDetail; onChanged: () => v
   const offerPending = a?.offer_pending === true;
   const assigned = a?.rider_id != null && !offerPending;
   const pickedUp = assigned && PICKED_UP_STATUSES.includes(a?.delivery_status ?? '');
+  const onHold = a?.on_hold === true;
   // While an offer is live or a partner is on the job, we show the current
   // assignment + a Cancel action instead of the "Send offer" candidate list.
-  const showAssignment = offerPending || assigned;
+  const showAssignment = offerPending || assigned || onHold;
 
   const loadCandidates = () => {
     setLoading(true);
@@ -346,28 +386,55 @@ function KaAssign({ order, onChanged }: { order: OrderDetail; onChanged: () => v
     finally { setBusy(false); }
   };
 
-  if (showAssignment) {
+  if (onHold) {
     return (
       <div>
         {err && <div className="card" style={{ background: '#fee2e2', margin: '8px 0' }}>{err}</div>}
-        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="alert alert-red" style={{ fontSize: 13 }}>
+          <strong>On hold.</strong> Picked up by {a?.held_from_rider_name ?? 'a partner'}, who then stopped responding.
+          The order was taken off them so they can work again. Decide what happened to the food:
+        </div>
+        <StuckActions order={order} onChanged={onChanged} partnerName={a?.held_from_rider_name ?? null} />
+      </div>
+    );
+  }
+
+  if (showAssignment) {
+    const silent = a?.partner_silent_minutes ?? null;
+    const silentWarn = assigned && silent != null && silent >= 15;
+    return (
+      <div>
+        {err && <div className="card" style={{ background: '#fee2e2', margin: '8px 0' }}>{err}</div>}
+        {silentWarn && (
+          <div className="alert alert-red" style={{ fontSize: 13 }}>
+            Partner has not been active for <strong>{formatSilence(silent)}</strong>
+            {a?.rider_phone ? <> — call them on <a href={`tel:${a.rider_phone}`}>{a.rider_phone}</a></> : null}.
+          </div>
+        )}
+        <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 13 }}>
             <div><strong>{a?.rider_name ?? 'Partner'}</strong></div>
             <div className="muted">
               {offerPending
                 ? 'Offer sent — waiting for the partner to accept.'
-                : `Accepted · ${(a?.delivery_status ?? 'assigned').replace('_', ' ')}`}
+                : `${pickedUp ? 'Picked up' : 'Accepted'} · ${(a?.delivery_status ?? 'assigned').replace(/_/g, ' ')}`}
+              {assigned && silent != null ? ` · last active ${formatSilence(silent)} ago` : ''}
             </div>
           </div>
-          {pickedUp ? (
-            <span className="muted" style={{ fontSize: 12 }}>Picked up — locked</span>
-          ) : (
+          {!pickedUp && (
             <button className="btn danger sm" disabled={busy} onClick={cancelAssignment}>
               {busy ? 'Cancelling…' : offerPending ? 'Cancel offer' : 'Cancel assignment'}
             </button>
           )}
         </div>
-        {!pickedUp && (
+        {pickedUp ? (
+          <>
+            <p className="muted" style={{ fontSize: 12, margin: '8px 0' }}>
+              The partner has the food. If they can't finish the trip, use one of these:
+            </p>
+            <StuckActions order={order} onChanged={onChanged} partnerName={a?.rider_name ?? null} />
+          </>
+        ) : (
           <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
             Cancelling returns the order to the pool so you can offer another partner.
           </p>

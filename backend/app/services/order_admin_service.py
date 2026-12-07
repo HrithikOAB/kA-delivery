@@ -100,7 +100,17 @@ def build_order_detail(db: Session, order: Order) -> dict:
             offer_pending = True
             offered_rider_id = open_offer.rider_id
 
+    from app.services import stuck_delivery_service
+
+    seen = stuck_delivery_service.partner_last_seen(db, rider.id) if rider else None
+    on_hold = stuck_delivery_service.is_on_hold(delivery)
+    held_id = stuck_delivery_service.held_rider_id(db, delivery) if on_hold else None
+    held_rider = db.get(User, held_id) if held_id else None
     assignment = {
+        "partner_last_seen_at": seen,
+        "partner_silent_minutes": max(0, int((utcnow() - seen).total_seconds() // 60)) if seen else None,
+        "on_hold": on_hold,
+        "held_from_rider_name": held_rider.full_name if held_rider else None,
         "rider_id": rider.id if rider else None,
         "rider_name": rider.full_name if rider else None,
         "rider_phone": rider.phone if rider else None,

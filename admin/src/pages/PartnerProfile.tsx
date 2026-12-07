@@ -6,6 +6,7 @@ import type { AdminDeliveryRow, PartnerDeliveryRow, PartnerDetail } from '@/api/
 import { formatGmv, money } from '@/theme';
 import { PartnerSlotsPanel } from '@/pages/ShiftSlots';
 import { LoginCodeCard } from '@/components/LoginCodeCard';
+import { PartnerTripsCard } from '@/components/StuckDeliveries';
 import { AsyncView, ReasonModal } from '@/ui/kit';
 
 type Tab = 'overview' | 'active' | 'history' | 'bank';
@@ -280,6 +281,7 @@ export function PartnerProfile() {
               </div>
 
               <aside className="pp-sidebar">
+                <PartnerTripsCard riderId={partner.rider_id} name={partner.full_name} />
                 <LoginCodeCard riderId={partner.rider_id} name={partner.full_name} suspended={!partner.account_active} />
                 <PartnerSlotsPanel riderId={partner.rider_id} />
                 <div className="pp-section-card">

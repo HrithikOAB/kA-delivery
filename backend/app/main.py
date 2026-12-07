@@ -16,6 +16,7 @@ from app.api.v1 import (
     admin,
     admin_api_keys,
     admin_manage,
+    admin_stuck,
     admin_salary,
     admin_shifts,
     auth,
@@ -105,6 +106,7 @@ api.include_router(maps.router)
 api.include_router(deliveries.router)
 api.include_router(admin.router)
 api.include_router(admin_manage.router)
+api.include_router(admin_stuck.router)
 api.include_router(admin_api_keys.router)
 api.include_router(admin_shifts.router)
 api.include_router(admin_salary.router)

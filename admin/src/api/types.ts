@@ -286,6 +286,38 @@ export interface OrderAssignment {
   batch_status: string | null;
   offer_pending: boolean;
   offered_rider_id: number | null;
+  /** Partner presence while on the job. */
+  partner_last_seen_at?: string | null;
+  partner_silent_minutes?: number | null;
+  /** Picked up, then taken off a silent partner and held for ops. */
+  on_hold?: boolean;
+  held_from_rider_name?: string | null;
+}
+
+export interface StuckDelivery {
+  order_id: number;
+  order_ref: string;
+  delivery_id: number;
+  delivery_status: string;
+  picked_up: boolean;
+  on_hold: boolean;
+  rider_id: number | null;
+  rider_name: string | null;
+  rider_phone: string | null;
+  partner_last_seen_at: string | null;
+  partner_silent_minutes: number | null;
+}
+
+export interface StuckList {
+  thresholds: { release_unpicked_minutes: number; alert_picked_minutes: number; hard_limit_hours: number };
+  items: StuckDelivery[];
+}
+
+export interface PartnerTrip {
+  order_id: number;
+  order_ref: string;
+  delivery_status: string;
+  partner_silent_minutes: number;
 }
 
 export interface OrderDetail extends OrderSummary {

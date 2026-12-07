@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { useAsync } from '@/hooks/useAsync';
+import { StuckDeliveriesCard } from '@/components/StuckDeliveries';
 import type { ActiveDelivery, Analytics, OrderSummary } from '@/api/types';
 import { formatGmv, money } from '@/theme';
 import { BarChart, CHART_COLORS, DonutChart, LineChart, RankBars, Sparkline } from '@/ui/charts';
@@ -84,6 +85,7 @@ export function Overview() {
       {(live.error && !live.data) ? <ErrorView message={live.error} onRetry={live.reload} /> : null}
       {live.stale && live.data && <Alert tone="amber">Connection lost — showing the last data received. Retrying…</Alert>}
 
+      <StuckDeliveriesCard />
       <PeriodKpis analytics={stats.data} days={Number(range)} />
       <LiveKpis live={live.data} />
 
