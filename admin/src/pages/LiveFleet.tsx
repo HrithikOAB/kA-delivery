@@ -106,22 +106,49 @@ export function LiveFleet() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [fitAllTick, setFitAllTick] = useState(0);
 
+  const [loading, setLoading] = useState(false);
+  // Every partner's location reloads automatically on a fixed cycle; a manual
+  // refresh (or changing filters) reloads now and restarts the countdown.
+  const refreshMs = config.fleetRefreshSeconds * 1000;
+  const [cycle, setCycle] = useState(0);
+  const [nextAt, setNextAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       setFleet(await api.fleet(includeOffline));
       setError(null);
       setUpdatedAt(Date.now());
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load live fleet');
+    } finally {
+      setLoading(false);
     }
   }, [includeOffline]);
 
   useEffect(() => {
     void load();
-    if (paused) return;
-    const t = setInterval(load, config.liveTrackingPollMs);
+    if (paused) { setNextAt(null); return; }
+    setNextAt(Date.now() + refreshMs);
+    const t = setInterval(() => {
+      void load();
+      setNextAt(Date.now() + refreshMs);
+    }, refreshMs);
     return () => clearInterval(t);
-  }, [load, paused]);
+  }, [load, paused, refreshMs, cycle]);
+
+  // Tick once a second for the countdown.
+  useEffect(() => {
+    if (paused) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [paused]);
+
+  const secondsLeft = nextAt == null ? null : Math.max(0, Math.ceil((nextAt - now) / 1000));
+  const countdown = secondsLeft == null ? '' : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
+  const progress = secondsLeft == null ? 0 : 1 - secondsLeft / config.fleetRefreshSeconds;
+  const everyLabel = config.fleetRefreshSeconds % 60 === 0 ? `${config.fleetRefreshSeconds / 60} min` : `${config.fleetRefreshSeconds}s`;
 
   // Offline filter makes no sense once offline partners are hidden.
   useEffect(() => { if (!includeOffline && status === 'offline') setStatus('all'); }, [includeOffline, status]);
@@ -175,14 +202,25 @@ export function LiveFleet() {
           <h1 className="page-title" style={{ margin: 0 }}>Live fleet</h1>
           <p className="fleet-updated">
             <span className={`fleet-live-dot ${paused ? 'paused' : ''}`} />
-            {paused ? 'Auto-refresh paused' : `Live · every ${Math.round(config.liveTrackingPollMs / 1000)}s`}
-            {updatedAt ? ` · updated ${new Date(updatedAt).toLocaleTimeString()}` : ' · loading…'}
+            {paused
+              ? 'Auto-refresh paused'
+              : loading
+                ? 'Updating locations…'
+                : `Locations update every ${everyLabel} · next in ${countdown}`}
+            {updatedAt ? ` · last updated ${new Date(updatedAt).toLocaleTimeString()}` : ' · loading…'}
             {error ? <span className="fleet-error"> · {error}</span> : null}
           </p>
+          {!paused && (
+            <div className="fleet-countdown" aria-hidden="true">
+              <div className="fleet-countdown-fill" style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+          )}
         </div>
         <div className="fleet-header-actions">
           <button type="button" className="fleet-btn" onClick={() => setPaused((v) => !v)}>{paused ? '▶ Resume' : '❚❚ Pause'}</button>
-          <button type="button" className="fleet-btn" onClick={() => void load()}>↻ Refresh</button>
+          <button type="button" className="fleet-btn" onClick={() => setCycle((c) => c + 1)} disabled={loading}>
+            ↻ {loading ? 'Updating…' : paused ? 'Refresh' : `Refresh · ${countdown}`}
+          </button>
         </div>
       </div>
 

@@ -1067,6 +1067,8 @@ button.stat-card:hover { border-color: #C9BFFF; box-shadow: var(--shadow-md); }
 .fleet-updated { margin: 4px 0 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fleet-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 0 rgba(22,163,74,.5); animation: fleet-pulse 1.8s infinite; }
 .fleet-live-dot.paused { background: #9CA3AF; animation: none; }
+.fleet-countdown { margin-top: 8px; width: 240px; max-width: 100%; height: 4px; border-radius: 999px; background: var(--border-light); overflow: hidden; }
+.fleet-countdown-fill { height: 100%; background: var(--purple); border-radius: inherit; transition: width 1s linear; }
 @keyframes fleet-pulse { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.45); } 70% { box-shadow: 0 0 0 8px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
 .fleet-error { color: var(--danger); }
 .fleet-header-actions { display: flex; gap: 8px; }
