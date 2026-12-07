@@ -17,7 +17,7 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 
-import { config } from '@/config';
+import { APP_BUILD_HEADERS, config } from '@/config';
 import { safeGetItem, safeSetItem } from '@/lib/safe-storage';
 import { getAccessToken, refreshAccessToken } from '@/lib/session';
 
@@ -50,6 +50,7 @@ async function send(loc: Location.LocationObject, token: string): Promise<Respon
   return fetch(`${config.apiUrl}/api/v1/rider/location`, {
     method: 'POST',
     headers: {
+      ...APP_BUILD_HEADERS,
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },

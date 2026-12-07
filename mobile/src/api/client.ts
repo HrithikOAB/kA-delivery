@@ -2,7 +2,7 @@
  * Typed API client for the delivery partner (rider) backend.
  */
 import { File as FsFile, UploadType } from 'expo-file-system';
-import { config } from '@/config';
+import { APP_BUILD_HEADERS, config } from '@/config';
 import { refreshAccessToken, SessionExpiredError } from '@/lib/session';
 import type { DeliveryHistoryResponse, HistoryPeriod, HistoryStatus,
   Batch,
@@ -50,7 +50,7 @@ async function request<T>(
   const { method = 'GET', body, auth = true } = options;
 
   const send = async (token: string | null): Promise<Response> => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = { ...APP_BUILD_HEADERS, 'Content-Type': 'application/json' };
     if (auth && token) headers.Authorization = `Bearer ${token}`;
     try {
       return await fetch(`${config.apiUrl}/api/v1${path}`, {
@@ -144,7 +144,7 @@ function fileNameFromUri(uri: string, mimeType: string): string {
 
 /** Native multipart upload — correct serialization, progress, large files. */
 async function uploadViaNativeFile<T>(path: string, fileUri: string, opts: UploadOpts): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...APP_BUILD_HEADERS };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const resp = await new FsFile(fileUri).upload(`${config.apiUrl}/api/v1${path}`, {
     httpMethod: 'POST',
@@ -210,6 +210,7 @@ async function uploadViaFetch<T>(path: string, fileUri: string, opts: UploadOpts
   const body = concatBytes(chunks);
 
   const headers: Record<string, string> = {
+    ...APP_BUILD_HEADERS,
     'Content-Type': `multipart/form-data; boundary=${boundary}`,
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -327,7 +328,7 @@ export const api = {
     }
     const form = new FormData();
     for (const [key, value] of Object.entries(parameters)) form.append(key, value);
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...APP_BUILD_HEADERS };
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
     let resp: Response;
     try {

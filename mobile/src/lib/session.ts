@@ -14,7 +14,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
-import { config } from '@/config';
+import { APP_BUILD_HEADERS, config } from '@/config';
 import { safeGetItem, safeRemoveItem, safeSetItem } from '@/lib/safe-storage';
 
 const ACCESS_KEY = 'digimess.session.access';
@@ -128,7 +128,7 @@ export function refreshAccessToken(): Promise<string> {
     try {
       resp = await fetch(`${config.apiUrl}/api/v1/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...APP_BUILD_HEADERS, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: refresh }),
       });
     } catch {

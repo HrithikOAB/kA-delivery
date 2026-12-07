@@ -9,6 +9,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import legacy_compat
 from app.config import settings
 from app.services.ws_manager import manager
 from app.api.v1 import (
@@ -92,11 +93,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Keeps the already-installed partner APK working (see app/legacy_compat.py).
+app.add_middleware(legacy_compat.LegacyResponseMiddleware)
 
 
 api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 api.include_router(rider.router)
+api.include_router(legacy_compat.router)
 api.include_router(maps.router)
 api.include_router(deliveries.router)
 api.include_router(admin.router)

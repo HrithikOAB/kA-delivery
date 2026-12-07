@@ -85,6 +85,7 @@ def test_rider_cannot_see_other_riders_invoice(client):
 
 def test_removed_wallet_and_self_slot_endpoints(client, rider_token):
     h = _auth(rider_token)
-    assert client.get("/api/v1/rider/wallet", headers=h).status_code == 404
-    assert client.post("/api/v1/rider/wallet/withdraw", headers=h, json={"amount_cents": 1}).status_code == 404
+    # Wallet survives only as a read-only stand-in for the installed APK
+    # (tests/test_legacy_app.py); money can no longer be withdrawn.
+    assert client.post("/api/v1/rider/wallet/withdraw", headers=h, json={"amount_cents": 1}).status_code == 400
     assert client.put("/api/v1/rider/slots", headers=h, json={"slot_ids": []}).status_code == 405

@@ -93,7 +93,7 @@ export interface OfferOrderSummary {
   item_tags: string[];
   payment_label: string;
   is_prepaid: boolean;
-  no_cash_collection: boolean;
+  no_cash_collection?: boolean;
 }
 
 export interface OfferDetail extends Offer {
@@ -124,9 +124,9 @@ export interface Offer {
   order_count: number;
   base_earning_cents: number;
   surge_cents: number;
-  incentive_cents: number;
+  incentive_cents?: number;
   estimated_earning_cents: number;
-  is_high_demand: boolean;
+  is_high_demand?: boolean;
   stops: DeliveryStop[];
   active?: ActiveDeliveryMeta | null;
 }
@@ -233,7 +233,7 @@ export interface DeliveryHandover {
   phase_label: string;
   handover_type: string;
   handover_type_label: string;
-  priority_note: string;
+  priority_note?: string;
   instructions: string;
   customer_name: string;
   address_text: string;
@@ -265,7 +265,7 @@ export interface PayoutBreakdown {
   surge_label: string | null;
   surge_zone: string | null;
   tip_cents: number;
-  tip_customer: string;
+  tip_customer?: string;
   total_cents: number;
 }
 
@@ -276,20 +276,20 @@ export interface DeliveryCompletion {
   status: string;
   status_label: string;
   mess_name: string;
-  mess_verified: boolean;
+  mess_verified?: boolean;
   dropoff_area: string;
   address_text: string;
   customer_name: string;
   total_earned_cents: number;
     today_deliveries?: number;
     today_earned_cents?: number;
-  wallet_credited: boolean;
+  wallet_credited?: boolean;
   active_minutes: number | null;
-  estimated_minutes: number;
-  minutes_faster: number;
+  estimated_minutes?: number;
+  minutes_faster?: number;
   rider_rating?: number | null;
   rating_comment?: string | null;
-  distance_km: number;
+  distance_km: number | null;
   payout: PayoutBreakdown;
   pending_stops: number;
   route_timeline?: { kind: string; title: string; subtitle: string }[];

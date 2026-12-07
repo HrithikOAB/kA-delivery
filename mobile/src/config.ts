@@ -10,6 +10,14 @@ function num(value: string | undefined, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+/**
+ * Sent on every API request. The backend serves app builds released before
+ * the salary model (which send no such header) a compatibility response shape.
+ */
+export const APP_BUILD_HEADERS: Record<string, string> = {
+  'X-App-Build': String(Constants.expoConfig?.version ?? '1'),
+};
+
 export const config = {
   apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8001',
   wsUrl: process.env.EXPO_PUBLIC_WS_URL ?? 'ws://localhost:8001',
